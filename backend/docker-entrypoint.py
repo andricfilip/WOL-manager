@@ -168,6 +168,25 @@ def run_migrations(database_url):
         else:
             print("✓ 'os_type' column already exists")
         
+        # Add OS auto-detection metadata columns if missing
+        os_detection_columns = {
+            'os_detected': "VARCHAR(20)",
+            'os_confidence': "INTEGER DEFAULT 0",
+            'os_detected_at': "TIMESTAMP",
+        }
+        for col_name, col_type in os_detection_columns.items():
+            if col_name not in columns:
+                print(f"\n➜ Adding '{col_name}' column...")
+                with engine.connect() as conn:
+                    conn.execute(text(
+                        f"ALTER TABLE computer ADD COLUMN {col_name} {col_type}"
+                    ))
+                    conn.commit()
+                print(f"✓ '{col_name}' column added")
+                needs_migration = True
+            else:
+                print(f"✓ '{col_name}' column already exists")
+
         # Add ssh_auto_login column if missing
         if 'ssh_auto_login' not in columns:
             print("\n➜ Adding 'ssh_auto_login' column...")

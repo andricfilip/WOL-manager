@@ -1763,6 +1763,9 @@ def get_computer(computer_id):
             'description': computer.description,
             'status': computer.status or 'unknown',
             'os_type': computer.os_type or 'unknown',
+            'os_detected': computer.os_detected,
+            'os_confidence': computer.os_confidence or 0,
+            'os_detected_at': computer.os_detected_at.isoformat() + 'Z' if computer.os_detected_at else None,
             'has_ssh': has_ssh,
             'last_wol': computer.last_wol.strftime('%d.%m.%Y %H:%M') if computer.last_wol else None,
             'last_shutdown': computer.last_shutdown.strftime('%d.%m.%Y %H:%M') if computer.last_shutdown else None,
@@ -1847,12 +1850,11 @@ def check_computer_status(computer_id):
     # Check status
     is_online, status = check_host_status(computer.ip_address)
     
-    # Auto-detect only when the OS is still unknown. This preserves a manual
-    # admin choice and avoids overwriting a correct value with a weak probe.
-    if is_online and computer.ip_address and computer.os_type in (None, '', 'unknown'):
-        details = detect_os_details(computer.ip_address, timeout=0.8)
-        if details['os_type'] != 'unknown':
-            computer.os_type = details['os_type']
+    # Detect the currently running OS on every manual status refresh. This is
+    # what makes dual-boot machines show Linux after booting Linux, even if
+    # Windows was the previously stored OS.
+    if is_online and computer.ip_address:
+        _detect_and_store_os(computer)
     
     # Update database
     computer.status = status
@@ -1864,6 +1866,9 @@ def check_computer_status(computer_id):
         'status': status,
         'is_online': is_online,
         'os_type': computer.os_type or 'unknown',
+        'os_detected': computer.os_detected,
+        'os_confidence': computer.os_confidence or 0,
+        'os_detected_at': computer.os_detected_at.isoformat() + 'Z' if computer.os_detected_at else None,
         'last_checked': computer.last_checked.isoformat() if computer.last_checked else None
     })
 
@@ -1883,11 +1888,9 @@ def check_all_computers_status():
         
         is_online, status = check_host_status(computer.ip_address)
         
-        # Auto-detect only when the OS is still unknown.
-        if is_online and computer.os_type in (None, '', 'unknown'):
-            details = detect_os_details(computer.ip_address, timeout=0.8)
-            if details['os_type'] != 'unknown':
-                computer.os_type = details['os_type']
+        # Detect the currently running OS (supports dual-boot machines).
+        if is_online:
+            _detect_and_store_os(computer)
         
         # Log uptime change if status changed
         old_status = computer.status
@@ -1909,6 +1912,9 @@ def check_all_computers_status():
             'status': status,
             'is_online': is_online,
             'os_type': computer.os_type or 'unknown',
+            'os_detected': computer.os_detected,
+            'os_confidence': computer.os_confidence or 0,
+            'os_detected_at': computer.os_detected_at.isoformat() + 'Z' if computer.os_detected_at else None,
             'has_ssh': has_ssh,
             'last_checked': computer.last_checked.isoformat()
         }
@@ -2236,6 +2242,9 @@ def _serialize_computer(computer, include_ssh=False):
         'description': computer.description,
         'status': computer.status or 'unknown',
         'os_type': computer.os_type or 'unknown',
+        'os_detected': computer.os_detected,
+        'os_confidence': computer.os_confidence or 0,
+        'os_detected_at': computer.os_detected_at.isoformat() + 'Z' if computer.os_detected_at else None,
         'last_wol': computer.last_wol.isoformat() if computer.last_wol else None,
         'last_shutdown': computer.last_shutdown.isoformat() if computer.last_shutdown else None,
         'last_checked': computer.last_checked.isoformat() if computer.last_checked else None,
@@ -2251,6 +2260,26 @@ def _serialize_computer(computer, include_ssh=False):
         data['ssh_username'] = computer.ssh_username
         data['has_ssh_password'] = bool(computer._ssh_password_encrypted)
     return data
+
+def _detect_and_store_os(computer):
+    """Run OS fingerprinting and store the current result.
+
+    ``os_type`` remains the manual/fallback value, while ``os_detected``
+    represents the OS that was actually running at the last detection. This
+    matters for dual-boot machines where Windows and Linux share one IP.
+    """
+    if not computer.ip_address:
+        return None
+
+    details = detect_os_details(computer.ip_address, timeout=0.8)
+    if details['os_type'] != 'unknown' and details.get('confidence', 0) >= 50:
+        computer.os_detected = details['os_type']
+        computer.os_confidence = details.get('confidence', 0)
+        computer.os_detected_at = datetime.utcnow()
+        if not computer.os_type or computer.os_type == 'unknown':
+            computer.os_type = details['os_type']
+    return details
+
 
 def _serialize_group(group, include_computers=True):
     """Serialize a ComputerGroup object to dict"""
@@ -3139,20 +3168,44 @@ def monitor_computer_status():
                 now = datetime.utcnow()
                 changes = []
                 for computer, new_status in status_updates:
-                    if computer.status != new_status:
-                        # Log uptime change
-                        if new_status in ('online', 'offline'):
+                    os_before = computer.os_detected
+
+                    # Detect OS on boot, and refresh it periodically so dual-boot
+                    # machines switch between Windows and Linux automatically.
+                    should_detect = (
+                        new_status == 'online'
+                        and (
+                            computer.status != 'online'
+                            or not computer.os_detected_at
+                            or (now - computer.os_detected_at).total_seconds() > 600
+                        )
+                    )
+                    if should_detect:
+                        try:
+                            _detect_and_store_os(computer)
+                        except Exception as exc:
+                            logger.debug(f"OS detection failed for {computer.name}: {exc}")
+
+                    os_changed = computer.os_detected != os_before
+                    if computer.status != new_status or os_changed:
+                        # Log uptime change only when the online/offline state changes.
+                        if computer.status != new_status and new_status in ('online', 'offline'):
                             try:
                                 uptime_entry = UptimeLog(computer_id=computer.id, status=new_status)
                                 db.session.add(uptime_entry)
                             except Exception:
                                 pass
-                        
-                        computer.status = new_status
+
+                        if computer.status != new_status:
+                            computer.status = new_status
                         computer.last_checked = now
                         changes.append({
                             'computer_id': computer.id,
                             'status': new_status,
+                            'os_type': computer.os_type or 'unknown',
+                            'os_detected': computer.os_detected,
+                            'os_confidence': computer.os_confidence or 0,
+                            'os_detected_at': computer.os_detected_at.isoformat() + 'Z' if computer.os_detected_at else None,
                             'last_checked': now.strftime('%Y-%m-%d %H:%M:%S')
                         })
                 

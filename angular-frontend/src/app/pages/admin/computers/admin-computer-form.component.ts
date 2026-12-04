@@ -383,6 +383,15 @@ export class AdminComputerFormComponent implements OnInit {
             ssh_port: c.ssh_port || 22, ssh_username: c.ssh_username || '', ssh_password: '',
             ssh_auto_login: c.ssh_auto_login, assigned_users: []
           };
+          if (c.os_detected && c.os_detected !== 'unknown') {
+            this.form.os_type = c.os_detected;
+            this.osDetection = {
+              os_type: c.os_detected,
+              confidence: c.os_confidence || 0,
+              signals: [],
+              ttl: null
+            };
+          }
           this.allUsers = res.data.users || [];
           if (res.data.user_roles) {
             Object.entries(res.data.user_roles).forEach(([uid, role]: [string, any]) => {

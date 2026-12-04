@@ -6,6 +6,9 @@ export interface Computer {
   description: string;
   status: 'online' | 'offline' | 'unknown';
   os_type: 'windows' | 'linux' | 'macos' | 'unknown';
+  os_detected?: 'windows' | 'linux' | 'macos' | 'unknown' | null;
+  os_confidence?: number;
+  os_detected_at?: string | null;
   has_ssh: boolean;
   ssh_host: string;
   ssh_port: number;
@@ -51,6 +54,9 @@ export interface ComputerStatus {
   status: string;
   is_online: boolean;
   os_type: string;
+  os_detected?: string | null;
+  os_confidence?: number;
+  os_detected_at?: string | null;
   has_ssh: boolean;
   last_checked: string;
 }

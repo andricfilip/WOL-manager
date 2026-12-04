@@ -27,6 +27,9 @@ export interface DashboardComputer {
   description: string;
   status: string;
   os_type: string;
+  os_detected?: string | null;
+  os_confidence?: number;
+  os_detected_at?: string | null;
   has_ssh: boolean;
   ssh_auto_login: boolean;
   last_wol: string | null;

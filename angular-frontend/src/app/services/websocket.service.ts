@@ -5,6 +5,10 @@ import { Subject, Observable } from 'rxjs';
 export interface StatusUpdate {
   computer_id: number;
   status: string;
+  os_type?: string;
+  os_detected?: string | null;
+  os_confidence?: number;
+  os_detected_at?: string | null;
   last_checked: string;
 }
 

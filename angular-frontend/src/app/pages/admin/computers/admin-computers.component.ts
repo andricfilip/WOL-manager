@@ -48,8 +48,8 @@ import { OsIconComponent } from '../../../components/os-icon/os-icon.component';
               <td>{{ c.ip_address || '-' }}</td>
               <td>
                 <span class="os-pill">
-                  <app-os-icon [type]="c.os_type"></app-os-icon>
-                  {{ osLabel(c.os_type) }}
+                  <app-os-icon [type]="effectiveOs(c)"></app-os-icon>
+                  {{ osLabel(effectiveOs(c)) }}
                 </span>
               </td>
               <td>
@@ -85,7 +85,7 @@ import { OsIconComponent } from '../../../components/os-icon/os-icon.component';
         <div class="comp-card" *ngFor="let c of filtered">
           <div class="cc-header">
             <div class="cc-title">
-              <app-os-icon [type]="c.os_type"></app-os-icon>
+              <app-os-icon [type]="effectiveOs(c)"></app-os-icon>
               {{ c.name }}
             </div>
             <span class="badge" [class.badge-success]="c.status === 'online'"
@@ -226,6 +226,10 @@ export class AdminComputersComponent implements OnInit {
           (c.ip_address || '').toLowerCase().includes(q)
         )
       : [...this.computers];
+  }
+
+  effectiveOs(c: Computer): string {
+    return c.os_detected && c.os_detected !== 'unknown' ? c.os_detected : (c.os_type || 'unknown');
   }
 
   osLabel(type: string): string {

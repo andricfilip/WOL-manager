@@ -146,7 +146,7 @@ import { OsIconComponent } from '../../components/os-icon/os-icon.component';
     <ng-template #computerCardTpl let-computer let-group="group">
       <div class="card-top">
         <div class="computer-avatar" [class.avatar-online]="computer.status === 'online'">
-          <app-os-icon [type]="computer.os_type"></app-os-icon>
+          <app-os-icon [type]="effectiveOs(computer)"></app-os-icon>
         </div>
         <div class="computer-title">
           <h3>{{ computer.name }}</h3>
@@ -169,9 +169,10 @@ import { OsIconComponent } from '../../components/os-icon/os-icon.component';
         <div class="meta-item">
           <span class="meta-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>
           <span class="meta-label">OS</span>
-          <span class="meta-value os-value">
-            <app-os-icon [type]="computer.os_type"></app-os-icon>
-            {{ osLabel(computer.os_type) }}
+          <span class="meta-value os-value" [title]="computer.os_detected ? 'Auto-detected current OS' : 'Configured OS'">
+            <app-os-icon [type]="effectiveOs(computer)"></app-os-icon>
+            {{ osLabel(effectiveOs(computer)) }}
+            <span class="os-auto-dot" *ngIf="computer.os_detected && computer.status === 'online'"></span>
           </span>
         </div>
         <div class="meta-item meta-description" *ngIf="computer.description">
@@ -585,6 +586,11 @@ import { OsIconComponent } from '../../components/os-icon/os-icon.component';
       white-space: nowrap;
     }
     .meta-value.os-value { display: inline-flex; align-items: center; gap: 6px; }
+    .os-auto-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--success); flex-shrink: 0;
+      box-shadow: 0 0 0 2px rgba(16,185,129,0.14);
+    }
     .meta-description .meta-value { white-space: normal; }
 
     .card-footer {
@@ -699,6 +705,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   private matchesStatus(computer: DashboardComputer): boolean {
     return this.statusFilter === 'all' || computer.status === this.statusFilter;
+  }
+
+  effectiveOs(computer: DashboardComputer): string {
+    if (computer.os_detected && computer.os_detected !== 'unknown') {
+      return computer.os_detected;
+    }
+    return computer.os_type || 'unknown';
   }
 
   osLabel(type: string): string {
@@ -872,6 +885,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
             if (c) {
               c.status = s.status;
               c.os_type = s.os_type || c.os_type;
+              c.os_detected = s.os_detected ?? c.os_detected;
+              c.os_confidence = s.os_confidence ?? c.os_confidence;
+              c.os_detected_at = s.os_detected_at ?? c.os_detected_at;
               c.last_checked = s.last_checked;
             }
           });
@@ -898,6 +914,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
     const computer = this.computers.find(c => c.id === update.computer_id);
     if (computer) {
       computer.status = update.status;
+      computer.os_detected = update.os_detected ?? computer.os_detected;
+      computer.os_confidence = update.os_confidence ?? computer.os_confidence;
+      computer.os_detected_at = update.os_detected_at ?? computer.os_detected_at;
       computer.last_checked = update.last_checked;
       this.filterComputers();
     }
