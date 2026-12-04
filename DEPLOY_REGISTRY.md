@@ -96,7 +96,7 @@ Skripta je bash. Pokreni je iz **WSL**-a ili **Git Bash**-a:
 Najlakše je klonirati repo na server:
 
 ```bash
-git clone git@github.com:andricfilip/WOL-manager.git
+git clone https://github.com/andricfilip/WOL-manager.git
 cd WOL-manager
 ```
 
