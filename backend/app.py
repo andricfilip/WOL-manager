@@ -3069,6 +3069,7 @@ def statistics_data():
             'id': computer.id,
             'name': computer.name,
             'os_type': computer.os_type or 'unknown',
+            'os_detected': computer.os_detected or computer.os_type or 'unknown',
             'current_status': computer.status or 'unknown',
             'uptime_pct': uptime_pct,
             'online_hours': round(online_seconds / 3600, 1),
@@ -3077,7 +3078,46 @@ def statistics_data():
             'timeline': timeline
         })
 
-    return jsonify({'success': True, 'stats': computer_stats, 'days': days})
+    # Daily activity series for the modern chart on the Statistics page.
+    activity = []
+    computer_ids = [computer.id for computer in computers]
+    if computer_ids:
+        daily = {}
+        for offset in range(days):
+            day = (now - dt.timedelta(days=days - 1 - offset)).date()
+            daily[day.isoformat()] = {'wol': 0, 'shutdown': 0}
+
+        wol_rows = WOLLog.query.filter(
+            WOLLog.computer_id.in_(computer_ids),
+            WOLLog.timestamp >= cutoff,
+            WOLLog.status == 'sent'
+        ).all()
+        for row in wol_rows:
+            key = row.timestamp.date().isoformat()
+            if key in daily:
+                daily[key]['wol'] += 1
+
+        shutdown_rows = ShutdownLog.query.filter(
+            ShutdownLog.computer_id.in_(computer_ids),
+            ShutdownLog.timestamp >= cutoff,
+            ShutdownLog.status == 'success'
+        ).all()
+        for row in shutdown_rows:
+            key = row.timestamp.date().isoformat()
+            if key in daily:
+                daily[key]['shutdown'] += 1
+
+        activity = [
+            {'date': day, 'wol': values['wol'], 'shutdown': values['shutdown']}
+            for day, values in sorted(daily.items())
+        ]
+
+    return jsonify({
+        'success': True,
+        'stats': computer_stats,
+        'activity': activity,
+        'days': days
+    })
 
 # Error handlers
 @app.errorhandler(404)

@@ -216,7 +216,7 @@ import { Subscription, filter } from 'rxjs';
       color: #ffffff;
     }
     .sidebar-link.active {
-      background: var(--accent);
+      background: linear-gradient(135deg, var(--accent), #3b82f6);
       color: white;
       font-weight: 600;
       box-shadow: 0 6px 16px rgba(0,102,204,0.28);

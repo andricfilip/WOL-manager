@@ -223,7 +223,7 @@ html.dark .modal-footer { background: var(--bg-page) !important; }
 /* sidebar */
 html.dark .admin-sidebar { background: var(--bg-sidebar) !important; border-color: var(--border) !important; }
 html.dark .sidebar-link { color: var(--sidebar-text) !important; }
-html.dark .sidebar-link.active { background: var(--accent) !important; color: #ffffff !important; }
+html.dark .sidebar-link.active { background: linear-gradient(135deg, var(--accent), #3b82f6) !important; color: #ffffff !important; }
 html.dark .sidebar-link:hover:not(.active) { background: var(--sidebar-hover) !important; color: #ffffff !important; }
 
 /* Chips / badges */

@@ -88,13 +88,21 @@ export interface AuditLogEntry {
 export interface StatisticsResponse {
   success: boolean;
   stats: StatEntry[];
+  activity: ActivityPoint[];
   days: number;
+}
+
+export interface ActivityPoint {
+  date: string;
+  wol: number;
+  shutdown: number;
 }
 
 export interface StatEntry {
   id: number;
   name: string;
   os_type: string;
+  os_detected?: string | null;
   current_status: string;
   uptime_pct: number;
   online_hours: number;

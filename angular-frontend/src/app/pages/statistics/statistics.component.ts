@@ -1,8 +1,10 @@
-﻿import { Component, OnInit, AfterViewInit, ViewChild, ElementRef } from '@angular/core';
+﻿import { Component, OnInit, AfterViewInit, OnDestroy, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { Subscription } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { NotificationService } from '../../services/notification.service';
-import { StatEntry } from '../../models/api.model';
+import { ThemeService } from '../../services/theme.service';
+import { StatEntry, ActivityPoint } from '../../models/api.model';
 import { Chart, registerables } from 'chart.js';
 import { OsIconComponent } from '../../components/os-icon/os-icon.component';
 
@@ -20,18 +22,30 @@ Chart.register(...registerables);
           <h1>Statistics</h1>
           <p>Uptime, wake-ups and shutdown activity across your machines.</p>
         </div>
-        <div class="period-selector">
-          <button *ngFor="let p of periods" class="period-btn"
-                  [class.active]="selectedPeriod === p.days"
-                  (click)="loadStats(p.days)">
-            {{ p.label }}
+        <div class="stats-hero-actions">
+          <div class="period-selector">
+            <button *ngFor="let p of periods" class="period-btn"
+                    [class.active]="selectedPeriod === p.days"
+                    (click)="loadStats(p.days)">
+              {{ p.label }}
+            </button>
+          </div>
+          <button class="btn-export" (click)="downloadCsv()" title="Download statistics as CSV">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            CSV
           </button>
         </div>
       </div>
 
-      <div *ngIf="loading" class="loading-state">
-        <div class="loader"></div>
-        <p>Loading statistics...</p>
+      <div *ngIf="loading" class="stats-skeleton">
+        <div class="skeleton-hero"></div>
+        <div class="skeleton-kpis">
+          <div class="skeleton-block" *ngFor="let i of [1,2,3,4]"></div>
+        </div>
+        <div class="skeleton-charts">
+          <div class="skeleton-chart"></div>
+          <div class="skeleton-chart small"></div>
+        </div>
       </div>
 
       <div *ngIf="!loading && stats.length === 0" class="empty-state">
@@ -85,42 +99,66 @@ Chart.register(...registerables);
 
         <!-- Charts -->
         <div class="charts-row">
+          <div class="chart-card chart-trend">
+            <div class="chart-head">
+              <div>
+                <span class="chart-eyebrow">ACTIVITY</span>
+                <h3>Wake-ups &amp; shutdowns</h3>
+              </div>
+              <span class="chart-total">{{ totalWol + totalShutdowns }} events</span>
+            </div>
+            <div class="chart-wrap-activity">
+              <canvas #activityChart></canvas>
+            </div>
+          </div>
+
           <div class="chart-card chart-pie">
-            <h3>Status Distribution</h3>
+            <div class="chart-head">
+              <div>
+                <span class="chart-eyebrow">STATUS</span>
+                <h3>Current distribution</h3>
+              </div>
+            </div>
             <div class="chart-wrap-pie">
               <canvas #pieChart></canvas>
             </div>
           </div>
+        </div>
 
-          <!-- WoL & Shutdown Activity panel -->
-          <div class="chart-card chart-activity">
-            <h3>WoL &amp; Shutdown Activity</h3>
-            <div class="activity-list">
-              <div *ngFor="let stat of sortedByActivity" class="act-row">
-                <div class="act-name-col">
-                  <app-os-icon [type]="stat.os_type"></app-os-icon>
-                  <span class="act-name">{{ stat.name }}</span>
-                  <span class="act-dot" [class.dot-online]="stat.current_status === 'online'" [class.dot-offline]="stat.current_status === 'offline'"></span>
+        <!-- Per-computer activity ranking -->
+        <div class="chart-card activity-card">
+          <div class="chart-head">
+            <div>
+              <span class="chart-eyebrow">RANKING</span>
+              <h3>Computer activity</h3>
+            </div>
+            <span class="chart-total">WoL / shutdowns</span>
+          </div>
+          <div class="activity-list">
+            <div *ngFor="let stat of sortedByActivity" class="act-row">
+              <div class="act-name-col">
+                <app-os-icon [type]="stat.os_detected || stat.os_type"></app-os-icon>
+                <span class="act-name">{{ stat.name }}</span>
+                <span class="act-dot" [class.dot-online]="stat.current_status === 'online'" [class.dot-offline]="stat.current_status === 'offline'"></span>
+              </div>
+              <div class="act-bars-col">
+                <div class="act-bar-wrap">
+                  <span class="act-bar-label wol-label">WoL</span>
+                  <div class="act-bar-track">
+                    <div class="act-bar-fill wol-fill" [style.width.%]="getWolPct(stat)"></div>
+                  </div>
+                  <span class="act-bar-val">{{ stat.wol_count }}</span>
                 </div>
-                <div class="act-bars-col">
-                  <div class="act-bar-wrap">
-                    <span class="act-bar-label wol-label">WoL</span>
-                    <div class="act-bar-track">
-                      <div class="act-bar-fill wol-fill" [style.width.%]="getWolPct(stat)"></div>
-                    </div>
-                    <span class="act-bar-val">{{ stat.wol_count }}</span>
+                <div class="act-bar-wrap">
+                  <span class="act-bar-label sd-label">Off</span>
+                  <div class="act-bar-track">
+                    <div class="act-bar-fill sd-fill" [style.width.%]="getSdPct(stat)"></div>
                   </div>
-                  <div class="act-bar-wrap">
-                    <span class="act-bar-label sd-label">Off</span>
-                    <div class="act-bar-track">
-                      <div class="act-bar-fill sd-fill" [style.width.%]="getSdPct(stat)"></div>
-                    </div>
-                    <span class="act-bar-val">{{ stat.shutdown_count }}</span>
-                  </div>
+                  <span class="act-bar-val">{{ stat.shutdown_count }}</span>
                 </div>
               </div>
-              <div *ngIf="!stats.length" class="act-empty">No data available</div>
             </div>
+            <div *ngIf="!stats.length" class="act-empty">No data available</div>
           </div>
         </div>
 
@@ -131,7 +169,7 @@ Chart.register(...registerables);
             <div *ngFor="let stat of stats" class="stat-detail-card">
               <div class="stat-detail-header">
                 <div class="stat-name">
-                  <app-os-icon [type]="stat.os_type"></app-os-icon>
+                  <app-os-icon [type]="stat.os_detected || stat.os_type"></app-os-icon>
                   <span class="stat-name-text">{{ stat.name }}</span>
                 </div>
                 <div class="stat-status" [class.online]="stat.current_status === 'online'"
@@ -194,6 +232,16 @@ Chart.register(...registerables);
       box-sizing: border-box;
       overflow-x: hidden;
     }
+    @keyframes riseIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .stats-summary, .charts-row, .activity-card, .computer-stats {
+      animation: riseIn 0.45s ease both;
+    }
+    .charts-row { animation-delay: 0.04s; }
+    .activity-card { animation-delay: 0.08s; }
+    .computer-stats { animation-delay: 0.12s; }
     .stats-hero {
       display: flex;
       justify-content: space-between;
@@ -222,6 +270,7 @@ Chart.register(...registerables);
       color: var(--text-secondary);
       font-size: 0.9rem;
     }
+    .stats-hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .period-selector {
       display: flex;
       gap: 3px;
@@ -230,6 +279,22 @@ Chart.register(...registerables);
       padding: 4px;
       border: 1px solid var(--border);
     }
+    .btn-export {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn-export:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
+    .btn-export .icon { width: 14px; height: 14px; }
     .period-btn {
       padding: 6px 13px;
       border: none;
@@ -245,6 +310,20 @@ Chart.register(...registerables);
     .period-btn:hover:not(.active) { color: var(--text-primary); }
 
     .loading-state, .empty-state { text-align: center; padding: 80px 20px; color: var(--text-secondary); }
+    .stats-skeleton { display: flex; flex-direction: column; gap: 16px; }
+    .skeleton-hero, .skeleton-block, .skeleton-chart {
+      background: linear-gradient(90deg, var(--bg-card) 25%, var(--bg-badge) 50%, var(--bg-card) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.4s infinite;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+    }
+    .skeleton-hero { height: 82px; border-radius: 16px; }
+    .skeleton-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    .skeleton-block { height: 76px; border-radius: 16px; }
+    .skeleton-charts { display: grid; grid-template-columns: 1.65fr .85fr; gap: 16px; }
+    .skeleton-chart { height: 320px; border-radius: 16px; }
+    @keyframes shimmer { to { background-position: -200% 0; } }
     .empty-icon { color: var(--text-muted); margin-bottom: 14px; }
     .empty-icon .icon { width: 48px; height: 48px; }
     .empty-state h2 { margin: 0 0 6px; color: var(--text-heading); font-size: 1.2rem; }
@@ -268,15 +347,17 @@ Chart.register(...registerables);
     }
     .stat-card {
       background: var(--bg-card);
-      border-radius: 14px;
-      padding: 14px 16px;
+      border-radius: 16px;
+      padding: 16px;
       display: flex;
       align-items: center;
       gap: 12px;
       box-shadow: var(--shadow);
       border: 1px solid var(--border);
       min-width: 0;
+      transition: transform 0.2s, box-shadow 0.2s;
     }
+    .stat-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
     .stat-icon-wrap {
       width: 40px;
       height: 40px;
@@ -301,9 +382,9 @@ Chart.register(...registerables);
     /* â”€â”€ Charts Row â”€â”€ */
     .charts-row {
       display: grid;
-      grid-template-columns: 320px 1fr;
+      grid-template-columns: minmax(0, 1.65fr) minmax(260px, 0.85fr);
       gap: 16px;
-      margin-bottom: 28px;
+      margin-bottom: 16px;
     }
     .chart-card {
       background: var(--bg-card);
@@ -313,16 +394,40 @@ Chart.register(...registerables);
       border: 1px solid var(--border);
       min-width: 0;
     }
-    .chart-card h3 { margin: 0 0 14px; font-size: 0.95rem; color: var(--text-secondary); font-weight: 700; }
+    .chart-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .chart-eyebrow {
+      display: block;
+      color: var(--accent);
+      font-size: 0.62rem;
+      font-weight: 800;
+      letter-spacing: 1.5px;
+      margin-bottom: 4px;
+    }
+    .chart-head h3 { margin: 0; font-size: 1rem; color: var(--text-heading); font-weight: 750; }
+    .chart-total {
+      color: var(--text-muted);
+      font-size: 0.72rem;
+      font-weight: 600;
+      white-space: nowrap;
+      padding-top: 2px;
+    }
+    .chart-wrap-activity { position: relative; height: 270px; }
     .chart-wrap-pie {
       position: relative;
-      height: 240px;
+      height: 270px;
       transform: translateZ(0);
       display: flex;
       align-items: center;
       justify-content: center;
     }
     .chart-wrap-pie canvas { max-width: 100%; }
+    .activity-card { margin-bottom: 28px; }
 
     /* Activity panel */
     .chart-activity { display: flex; flex-direction: column; }
@@ -456,9 +561,15 @@ Chart.register(...registerables);
       .stats-hero { margin-bottom: 16px; align-items: flex-start; }
       .stats-hero h1 { font-size: 1.3rem; }
       .stats-hero p { font-size: 0.84rem; }
+      .stats-hero-actions { width: 100%; flex-direction: column; align-items: stretch; }
       .period-selector { width: 100%; }
       .period-btn { flex: 1; text-align: center; padding: 6px 8px; }
+      .btn-export { justify-content: center; }
+      .chart-wrap-activity { height: 230px; }
 
+      .skeleton-kpis { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+      .skeleton-charts { grid-template-columns: 1fr; }
+      .skeleton-chart { height: 250px; }
       .stats-summary {
         grid-template-columns: repeat(2, 1fr);
         gap: 8px;
@@ -490,10 +601,12 @@ Chart.register(...registerables);
     }
   `]
 })
-export class StatisticsComponent implements OnInit, AfterViewInit {
+export class StatisticsComponent implements OnInit, AfterViewInit, OnDestroy {
   @ViewChild('pieChart') pieChartRef!: ElementRef<HTMLCanvasElement>;
+  @ViewChild('activityChart') activityChartRef!: ElementRef<HTMLCanvasElement>;
 
   stats: StatEntry[] = [];
+  activity: ActivityPoint[] = [];
   loading = true;
   selectedPeriod = 7;
   periods = [
@@ -504,6 +617,8 @@ export class StatisticsComponent implements OnInit, AfterViewInit {
   ];
 
   private pieChart: Chart | null = null;
+  private activityChart: Chart | null = null;
+  private themeSub?: Subscription;
   timelineSegments = new Map<number, { status: string, percent: number, tooltip: string }[]>();
 
   get onlineCount(): number { return this.stats.filter(s => s.current_status === 'online').length; }
@@ -525,10 +640,27 @@ export class StatisticsComponent implements OnInit, AfterViewInit {
   clampPct(val: number): number { return Math.min(100, Math.max(0, val || 0)); }
   uptimeColor(pct: number): string { const v = this.clampPct(pct); return v > 70 ? '#10b981' : v > 30 ? '#f59e0b' : '#ef4444'; }
 
-  constructor(private api: ApiService, private notify: NotificationService) {}
+  constructor(
+    private api: ApiService,
+    private notify: NotificationService,
+    private theme: ThemeService
+  ) {}
 
-  ngOnInit(): void { this.loadStats(this.selectedPeriod); }
+  ngOnInit(): void {
+    this.loadStats(this.selectedPeriod);
+    // Re-render chart colours when the user switches light/dark mode.
+    this.themeSub = this.theme.theme$.subscribe(() => {
+      setTimeout(() => this.renderCharts(), 60);
+    });
+  }
+
   ngAfterViewInit(): void {}
+
+  ngOnDestroy(): void {
+    this.themeSub?.unsubscribe();
+    this.pieChart?.destroy();
+    this.activityChart?.destroy();
+  }
 
   loadStats(days: number): void {
     this.selectedPeriod = days;
@@ -539,14 +671,16 @@ export class StatisticsComponent implements OnInit, AfterViewInit {
       next: (res: any) => {
         if (res.success && Array.isArray(res.stats)) {
           this.stats = res.stats;
+          this.activity = Array.isArray(res.activity) ? res.activity : [];
           this.calculateAllTimelines();
         } else {
           this.stats = [];
+          this.activity = [];
           this.notify.error(res.message || 'Failed to load statistics');
         }
         this.loading = false;
         setTimeout(() => {
-          try { this.renderPieChart(); } catch (e) { console.error('Chart error:', e); }
+          try { this.renderCharts(); } catch (e) { console.error('Chart error:', e); }
         }, 200);
       },
       error: () => {
@@ -647,6 +781,136 @@ export class StatisticsComponent implements OnInit, AfterViewInit {
 
   getTimeline(statId: number): { status: string, percent: number, tooltip: string }[] {
     return this.timelineSegments.get(statId) || [];
+  }
+
+  downloadCsv(): void {
+    const escape = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
+    const rows = [
+      ['Computer', 'Uptime %', 'Online hours', 'Wake-ups', 'Shutdowns', 'Current status', 'Detected OS'],
+      ...this.stats.map(stat => [
+        stat.name,
+        stat.uptime_pct,
+        stat.online_hours,
+        stat.wol_count,
+        stat.shutdown_count,
+        stat.current_status,
+        stat.os_detected || stat.os_type
+      ])
+    ];
+
+    if (this.activity.length) {
+      rows.push([]);
+      rows.push(['Date', 'Wake-ups', 'Shutdowns']);
+      this.activity.forEach(point => rows.push([point.date, point.wol, point.shutdown]));
+    }
+
+    const csv = '\uFEFF' + rows.map(row => row.map(escape).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `wol-statistics-${this.selectedPeriod}d.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  private renderCharts(): void {
+    this.renderActivityChart();
+    this.renderPieChart();
+  }
+
+  private formatChartDate(value: string): string {
+    const parts = value.split('-');
+    return parts.length === 3 ? `${parts[2]}.${parts[1]}.` : value;
+  }
+
+  private renderActivityChart(): void {
+    if (!this.activityChartRef?.nativeElement) return;
+    this.activityChart?.destroy();
+
+    const canvas = this.activityChartRef.nativeElement;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+
+    const styles = getComputedStyle(document.documentElement);
+    const textColor = styles.getPropertyValue('--text-secondary').trim();
+    const mutedColor = styles.getPropertyValue('--text-muted').trim();
+    const gridColor = styles.getPropertyValue('--border').trim();
+
+    const wolGradient = context.createLinearGradient(0, 0, 0, 260);
+    wolGradient.addColorStop(0, 'rgba(59,130,246,0.95)');
+    wolGradient.addColorStop(1, 'rgba(59,130,246,0.35)');
+    const shutdownGradient = context.createLinearGradient(0, 0, 0, 260);
+    shutdownGradient.addColorStop(0, 'rgba(239,68,68,0.9)');
+    shutdownGradient.addColorStop(1, 'rgba(239,68,68,0.32)');
+
+    this.activityChart = new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: this.activity.map(point => this.formatChartDate(point.date)),
+        datasets: [
+          {
+            label: 'Wake-ups',
+            data: this.activity.map(point => point.wol),
+            backgroundColor: wolGradient,
+            borderRadius: 5,
+            borderSkipped: false,
+            barPercentage: 0.72,
+            categoryPercentage: 0.65
+          },
+          {
+            label: 'Shutdowns',
+            data: this.activity.map(point => point.shutdown),
+            backgroundColor: shutdownGradient,
+            borderRadius: 5,
+            borderSkipped: false,
+            barPercentage: 0.72,
+            categoryPercentage: 0.65
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: {
+              usePointStyle: true,
+              boxWidth: 8,
+              color: textColor,
+              padding: 16,
+              font: { size: 11 }
+            }
+          },
+          tooltip: {
+            backgroundColor: 'rgba(15,23,42,0.92)',
+            padding: 10,
+            cornerRadius: 8,
+            titleFont: { size: 11 },
+            bodyFont: { size: 11 }
+          }
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: {
+              color: mutedColor,
+              maxRotation: 0,
+              autoSkip: true,
+              maxTicksLimit: 12,
+              font: { size: 10 }
+            }
+          },
+          y: {
+            beginAtZero: true,
+            grid: { color: gridColor },
+            ticks: { color: mutedColor, precision: 0, font: { size: 10 } }
+          }
+        }
+      }
+    });
   }
 
   private renderPieChart(): void {
