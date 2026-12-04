@@ -77,7 +77,7 @@ class Computer(db.Model):
     last_shutdown = db.Column(db.DateTime)
     status = db.Column(db.String(20), default='unknown')  # 'online', 'offline', 'unknown'
     last_checked = db.Column(db.DateTime)
-    os_type = db.Column(db.String(20), default='linux')  # 'windows', 'linux', 'unknown'
+    os_type = db.Column(db.String(20), default='unknown')  # 'windows', 'linux', 'macos', 'unknown'
     
     # SSH credentials for shutdown functionality (ENCRYPTED)
     ssh_host = db.Column(db.String(255))  # Can be different from ip_address

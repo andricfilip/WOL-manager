@@ -1,8 +1,11 @@
+import re
 import socket
+import ssl
 import struct
 import platform
 import subprocess
 import paramiko
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Tuple
 
 def check_host_status_tcp(ip_address: str, port: int = 445, timeout: float = 0.3) -> bool:
@@ -91,49 +94,211 @@ def check_host_status(ip_address: str, timeout: float = 0.3) -> Tuple[bool, str]
     except Exception as e:
         return False, 'unknown'
 
-def detect_os_type(ip_address: str, timeout: int = 2) -> str:
+def _probe_ports(ip_address: str, ports, timeout: float):
+    """Check several TCP ports in parallel and return {port: is_open}."""
+    results = {}
+    with ThreadPoolExecutor(max_workers=max(1, len(ports))) as executor:
+        future_to_port = {
+            executor.submit(check_host_status_tcp, ip_address, port, timeout): port
+            for port in ports
+        }
+        for future in as_completed(future_to_port):
+            port = future_to_port[future]
+            try:
+                results[port] = bool(future.result())
+            except Exception:
+                results[port] = False
+    return results
+
+
+def _ping_ttl(ip_address: str, timeout: float = 0.8):
+    """Return the TTL from a single ping, or None."""
+    system = platform.system().lower()
+    if system == 'windows':
+        command = ['ping', '-n', '1', '-w', str(int(timeout * 1000)), ip_address]
+    else:
+        command = ['ping', '-c', '1', '-W', str(max(1, int(timeout))), ip_address]
+
+    try:
+        result = subprocess.run(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout + 0.5,
+        )
+        output = (result.stdout + result.stderr).decode(errors='ignore')
+        match = re.search(r'ttl[=\s:]+(\d+)', output, re.IGNORECASE)
+        return int(match.group(1)) if match else None
+    except Exception:
+        return None
+
+
+def _ssh_banner(ip_address: str, timeout: float = 0.8):
+    """Read the SSH identification string (e.g. OpenSSH_for_Windows_9.5)."""
+    sock = None
+    try:
+        sock = socket.create_connection((ip_address, 22), timeout=timeout)
+        sock.settimeout(timeout)
+        data = sock.recv(255)
+        return data.decode('utf-8', errors='ignore').strip()
+    except Exception:
+        return None
+    finally:
+        if sock:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+
+def _http_server_header(ip_address: str, port: int, timeout: float = 0.8):
+    """Read the HTTP Server header from a web port, if present."""
+    sock = None
+    try:
+        sock = socket.create_connection((ip_address, port), timeout=timeout)
+        if port in (443, 8443):
+            context = ssl._create_unverified_context()
+            sock = context.wrap_socket(sock, server_hostname=ip_address)
+        sock.settimeout(timeout)
+        request = (
+            f"HEAD / HTTP/1.0\r\nHost: {ip_address}\r\n"
+            "User-Agent: WOL-Manager-OS-Detect\r\n\r\n"
+        )
+        sock.sendall(request.encode('ascii', errors='ignore'))
+        raw = sock.recv(2048).decode('latin1', errors='ignore')
+        for line in raw.splitlines():
+            if line.lower().startswith('server:'):
+                return line.split(':', 1)[1].strip()
+        return None
+    except Exception:
+        return None
+    finally:
+        if sock:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+
+def detect_os_details(ip_address: str, timeout: float = 0.8):
     """
-    Detect OS type by checking open ports
-    
-    Args:
-        ip_address: IP address to check
-        timeout: Timeout in seconds
-    
-    Returns:
-        'windows', 'linux', or 'unknown'
+    Detect the most likely OS using several independent signals.
+
+    Signals:
+    - open ports (RDP, WinRM, SMB/RPC, SSH, AFP, IPP)
+    - SSH banner (OpenSSH_for_Windows, Ubuntu, Debian, Darwin...)
+    - HTTP Server header (IIS, Ubuntu, Darwin...)
+    - ping TTL (64 = Unix-like, 128 = Windows)
+
+    Returns a dictionary with os_type, confidence, signals and ttl.
     """
     if not ip_address:
-        return 'unknown'
-    
+        return {'os_type': 'unknown', 'confidence': 0, 'signals': [], 'ttl': None}
+
+    ports = [22, 80, 135, 139, 443, 445, 548, 631, 3389, 5985, 5986, 8080, 8443]
+    scores = {'windows': 0, 'linux': 0, 'macos': 0}
+    scored_signals = []
+
     try:
-        # Windows-specific ports
-        windows_ports = [3389, 445, 139, 135]  # RDP, SMB, NetBIOS, RPC
-        # Linux-specific ports  
-        linux_ports = [22]  # SSH (common on Linux)
-        
-        windows_score = 0
-        linux_score = 0
-        
-        # Check Windows ports
-        for port in windows_ports:
-            if check_host_status_tcp(ip_address, port, timeout):
-                windows_score += 1
-        
-        # Check Linux ports
-        for port in linux_ports:
-            if check_host_status_tcp(ip_address, port, timeout):
-                linux_score += 1
-        
-        # Determine OS based on scores
-        if windows_score > 0:
-            return 'windows'
-        elif linux_score > 0 and windows_score == 0:
-            return 'linux'
+        open_ports = _probe_ports(ip_address, ports, timeout)
+    except Exception:
+        open_ports = {}
+
+    def add(os_name, points, signal):
+        scores[os_name] += points
+        scored_signals.append((points, signal))
+
+    # Windows-specific services
+    if open_ports.get(3389):
+        add('windows', 6, 'RDP port 3389 is open')
+    if open_ports.get(5985) or open_ports.get(5986):
+        add('windows', 6, 'WinRM is open')
+    smb_ports = {445, 135, 139}
+    if open_ports.get(445):
+        add('windows', 2, 'SMB port 445 is open')
+    if open_ports.get(135):
+        add('windows', 1, 'RPC port 135 is open')
+    if open_ports.get(139):
+        add('windows', 1, 'NetBIOS port 139 is open')
+    if sum(1 for port in smb_ports if open_ports.get(port)) >= 2:
+        add('windows', 2, 'Windows SMB/RPC port stack')
+
+    # Unix / macOS services
+    if open_ports.get(22):
+        add('linux', 2, 'SSH port 22 is open')
+    if open_ports.get(631):
+        add('linux', 1, 'CUPS/IPP port 631 is open')
+        add('macos', 1, 'CUPS/IPP port 631 is open')
+    if open_ports.get(548):
+        add('macos', 6, 'Apple AFP port 548 is open')
+
+    # SSH banner is much more reliable than ports alone.
+    if open_ports.get(22):
+        banner = _ssh_banner(ip_address, timeout)
+        if banner:
+            lower_banner = banner.lower()
+            if 'windows' in lower_banner:
+                add('windows', 9, f'SSH banner: {banner[:80]}')
+            elif any(token in lower_banner for token in (
+                'ubuntu', 'debian', 'fedora', 'centos', 'red hat', 'rhel',
+                'alpine', 'arch', 'linux', 'freebsd', 'openbsd', 'netbsd'
+            )):
+                add('linux', 7, f'SSH banner: {banner[:80]}')
+            elif any(token in lower_banner for token in ('darwin', 'macos', 'apple')):
+                add('macos', 7, f'SSH banner: {banner[:80]}')
+            elif 'openssh' in lower_banner:
+                add('linux', 1, f'SSH banner: {banner[:80]}')
+
+    # HTTP Server headers can reveal IIS / Ubuntu / Darwin.
+    for port in (80, 443, 8080, 8443):
+        if not open_ports.get(port):
+            continue
+        server = _http_server_header(ip_address, port, timeout)
+        if not server:
+            continue
+        lower_server = server.lower()
+        if 'microsoft-iis' in lower_server or 'win64' in lower_server:
+            add('windows', 6, f'HTTP Server: {server[:80]}')
+        elif 'ubuntu' in lower_server or 'debian' in lower_server:
+            add('linux', 4, f'HTTP Server: {server[:80]}')
+        elif 'darwin' in lower_server or 'macos' in lower_server:
+            add('macos', 4, f'HTTP Server: {server[:80]}')
+
+    # TTL heuristic: initial TTL is 64/128/255, routers decrement it.
+    ttl = _ping_ttl(ip_address, timeout)
+    if ttl is not None:
+        if ttl <= 64:
+            add('linux', 2, f'Ping TTL {ttl} (Unix-like)')
+        elif ttl <= 128:
+            add('windows', 2, f'Ping TTL {ttl} (Windows-like)')
         else:
-            return 'unknown'
-    
-    except Exception as e:
-        return 'unknown'
+            scored_signals.append((0, f'Ping TTL {ttl} (network device or unusual stack)'))
+
+    ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+    top_os, top_score = ranked[0]
+    second_score = ranked[1][1] if len(ranked) > 1 else 0
+
+    signals = [
+        signal
+        for _, signal in sorted(scored_signals, key=lambda item: item[0], reverse=True)
+    ]
+    signals = list(dict.fromkeys(signals))
+
+    if top_score < 2 or top_score == second_score:
+        return {'os_type': 'unknown', 'confidence': 0, 'signals': signals, 'ttl': ttl}
+
+    confidence = min(99, 40 + top_score * 6 + (top_score - second_score) * 10)
+    return {
+        'os_type': top_os,
+        'confidence': confidence,
+        'signals': signals[:8],
+        'ttl': ttl,
+    }
+
+
+def detect_os_type(ip_address: str, timeout: float = 0.8) -> str:
+    """Backward-compatible wrapper around detect_os_details()."""
+    return detect_os_details(ip_address, timeout)['os_type']
 
 def create_magic_packet(mac_address: str) -> bytes:
     """

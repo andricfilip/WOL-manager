@@ -37,6 +37,7 @@
                 <select id="os_type" name="os_type" required>
                     <option value="linux" {% if computer.os_type == 'linux' %}selected{% endif %}>Linux</option>
                     <option value="windows" {% if computer.os_type == 'windows' %}selected{% endif %}>Windows</option>
+                    <option value="macos" {% if computer.os_type == 'macos' %}selected{% endif %}>macOS</option>
                     <option value="unknown" {% if computer.os_type == 'unknown' %}selected{% endif %}>{{ t('comp_os_unknown_opt') }}</option>
                 </select>
             </div>

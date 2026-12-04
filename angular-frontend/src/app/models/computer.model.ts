@@ -5,7 +5,7 @@ export interface Computer {
   ip_address: string;
   description: string;
   status: 'online' | 'offline' | 'unknown';
-  os_type: 'windows' | 'linux' | 'unknown';
+  os_type: 'windows' | 'linux' | 'macos' | 'unknown';
   has_ssh: boolean;
   ssh_host: string;
   ssh_port: number;
@@ -26,6 +26,13 @@ export interface AssignedUser {
   role: string;
 }
 
+export interface OsDetectionResult {
+  os_type: 'windows' | 'linux' | 'macos' | 'unknown';
+  confidence: number;
+  signals: string[];
+  ttl: number | null;
+}
+
 export interface ComputerGroup {
   id: number;
   name: string;
@@ -43,6 +50,7 @@ export interface ComputerStatus {
   name: string;
   status: string;
   is_online: boolean;
+  os_type: string;
   has_ssh: boolean;
   last_checked: string;
 }

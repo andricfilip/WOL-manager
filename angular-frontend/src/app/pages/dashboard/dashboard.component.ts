@@ -16,26 +16,61 @@ import { OsIconComponent } from '../../components/os-icon/os-icon.component';
   imports: [CommonModule, FormsModule, SshTerminalComponent, OsIconComponent],
   template: `
     <div class="dashboard">
-      <!-- Header -->
-      <div class="dashboard-header">
-        <div class="header-left">
-          <h1>Dashboard</h1>
-          <span class="computer-count" *ngIf="computers.length">
-            {{ computers.length }} computer{{ computers.length !== 1 ? 's' : '' }}
-          </span>
+      <!-- Hero -->
+      <div class="dashboard-hero">
+        <div class="hero-copy">
+          <span class="eyebrow">NETWORK OVERVIEW</span>
+          <h1>{{ greeting }}, {{ username }}</h1>
+          <p>Wake, monitor and manage your machines from one place.</p>
         </div>
-        <div class="header-actions">
-          <div class="search-box" *ngIf="enableSearch">
-            <span class="search-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
-            <input type="text" [(ngModel)]="searchTerm" placeholder="Search computers..."
-                   (input)="filterComputers()">
-            <button *ngIf="searchTerm" class="search-clear" (click)="searchTerm = ''; filterComputers()">×</button>
-          </div>
-          <button class="btn btn-outline" (click)="refreshStatuses()" [disabled]="refreshing">
-            <span *ngIf="refreshing" class="spinner-sm"></span>
-            <svg *ngIf="!refreshing" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-            {{ refreshing ? 'Checking...' : 'Refresh Status' }}
-          </button>
+        <button class="btn btn-refresh" (click)="refreshStatuses()" [disabled]="refreshing">
+          <span *ngIf="refreshing" class="spinner-sm"></span>
+          <svg *ngIf="!refreshing" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          {{ refreshing ? 'Checking…' : 'Refresh status' }}
+        </button>
+      </div>
+
+      <!-- KPI overview -->
+      <div class="overview-grid">
+        <div class="overview-card overview-total">
+          <span class="overview-icon">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          </span>
+          <span class="overview-text"><strong>{{ totalCount }}</strong><small>Computers</small></span>
+        </div>
+        <div class="overview-card overview-online">
+          <span class="overview-icon">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+          </span>
+          <span class="overview-text"><strong>{{ onlineCount }}</strong><small>Online</small></span>
+        </div>
+        <div class="overview-card overview-offline">
+          <span class="overview-icon">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="1" y1="1" x2="23" y2="23"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/><path d="M10.71 5.05A16 16 0 0 1 22.58 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+          </span>
+          <span class="overview-text"><strong>{{ offlineCount }}</strong><small>Offline</small></span>
+        </div>
+        <div class="overview-card overview-unknown">
+          <span class="overview-icon">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </span>
+          <span class="overview-text"><strong>{{ unknownCount }}</strong><small>Unknown</small></span>
+        </div>
+      </div>
+
+      <!-- Toolbar -->
+      <div class="dashboard-toolbar">
+        <div class="filter-pills">
+          <button class="filter-pill" [class.active]="statusFilter === 'all'" (click)="setStatusFilter('all')">All</button>
+          <button class="filter-pill filter-online" [class.active]="statusFilter === 'online'" (click)="setStatusFilter('online')">Online</button>
+          <button class="filter-pill filter-offline" [class.active]="statusFilter === 'offline'" (click)="setStatusFilter('offline')">Offline</button>
+          <button class="filter-pill filter-unknown" [class.active]="statusFilter === 'unknown'" (click)="setStatusFilter('unknown')">Unknown</button>
+        </div>
+        <div class="search-box" *ngIf="enableSearch">
+          <span class="search-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
+          <input type="text" [(ngModel)]="searchTerm" placeholder="Search by name, IP or MAC…"
+                 (input)="filterComputers()">
+          <button *ngIf="searchTerm" class="search-clear" (click)="searchTerm = ''; filterComputers()">×</button>
         </div>
       </div>
 
@@ -52,9 +87,16 @@ import { OsIconComponent } from '../../components/os-icon/os-icon.component';
         <p>Contact your administrator to get computers assigned to your account.</p>
       </div>
 
+      <div *ngIf="!loading && computers.length > 0 && filteredUngrouped.length === 0 && visibleGroupsCount === 0" class="empty-state">
+        <div class="empty-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div>
+        <h2>No matching computers</h2>
+        <p>Try another search or status filter.</p>
+      </div>
+
       <!-- Groups -->
       <ng-container *ngIf="!loading && enableGroups && groups.length > 0">
-        <div *ngFor="let group of groups" class="group-section">
+        <ng-container *ngFor="let group of groups">
+        <div *ngIf="getGroupComputers(group).length > 0" class="group-section">
           <div class="group-header" [style.border-left-color]="group.color">
             <div class="group-info">
               <span class="group-icon" [innerHTML]="group.icon"></span>
@@ -77,6 +119,7 @@ import { OsIconComponent } from '../../components/os-icon/os-icon.component';
             </div>
           </div>
         </div>
+        </ng-container>
       </ng-container>
 
       <!-- Ungrouped computers -->
@@ -101,8 +144,14 @@ import { OsIconComponent } from '../../components/os-icon/os-icon.component';
 
     <!-- Computer card template -->
     <ng-template #computerCardTpl let-computer let-group="group">
-      <div class="card-header-row">
-        <h3>{{ computer.name }}</h3>
+      <div class="card-top">
+        <div class="computer-avatar" [class.avatar-online]="computer.status === 'online'">
+          <app-os-icon [type]="computer.os_type"></app-os-icon>
+        </div>
+        <div class="computer-title">
+          <h3>{{ computer.name }}</h3>
+          <span class="computer-mac">{{ computer.mac_address }}</span>
+        </div>
         <div class="status-badge" [class.status-online]="computer.status === 'online'"
              [class.status-offline]="computer.status === 'offline'"
              [class.status-unknown]="computer.status === 'unknown'">
@@ -110,48 +159,59 @@ import { OsIconComponent } from '../../components/os-icon/os-icon.component';
           {{ computer.status === 'online' ? 'Online' : computer.status === 'offline' ? 'Offline' : 'Unknown' }}
         </div>
       </div>
-      <div class="card-details">
-        <div class="detail-row" *ngIf="computer.ip_address">
-          <span class="detail-label">IP</span>
-          <span class="detail-value">{{ computer.ip_address }}</span>
+
+      <div class="card-meta">
+        <div class="meta-item" *ngIf="computer.ip_address">
+          <span class="meta-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
+          <span class="meta-label">IP</span>
+          <span class="meta-value">{{ computer.ip_address }}</span>
         </div>
-        <div class="detail-row">
-          <span class="detail-label">MAC</span>
-          <span class="detail-value mac">{{ computer.mac_address }}</span>
-        </div>
-        <div class="detail-row" *ngIf="computer.os_type !== 'unknown'">
-          <span class="detail-label">OS</span>
-          <span class="detail-value os-display">
+        <div class="meta-item">
+          <span class="meta-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>
+          <span class="meta-label">OS</span>
+          <span class="meta-value os-value">
             <app-os-icon [type]="computer.os_type"></app-os-icon>
-            {{ computer.os_type === 'windows' ? 'Windows' : computer.os_type === 'linux' ? 'Linux' : computer.os_type === 'macos' ? 'macOS' : computer.os_type }}
+            {{ osLabel(computer.os_type) }}
           </span>
         </div>
-        <div class="detail-row" *ngIf="computer.description">
-          <span class="detail-label">Info</span>
-          <span class="detail-value">{{ computer.description }}</span>
-        </div>
-        <div class="detail-row" *ngIf="computer.last_wol">
-          <span class="detail-label">Last WoL</span>
-          <span class="detail-value time">{{ formatTime(computer.last_wol) }}</span>
+        <div class="meta-item meta-description" *ngIf="computer.description">
+          <span class="meta-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></span>
+          <span class="meta-label">Info</span>
+          <span class="meta-value">{{ computer.description }}</span>
         </div>
       </div>
+
+      <div class="card-footer">
+        <span class="last-seen" *ngIf="computer.last_checked">
+          <span class="live-dot" [class.live]="computer.status === 'online'"></span>
+          Checked {{ timeAgo(computer.last_checked) }}
+        </span>
+        <span class="last-wol" *ngIf="computer.last_wol">
+          <svg class="icon" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4.09 12.97H11L9 22 19.91 10H13z"/></svg>
+          WoL {{ timeAgo(computer.last_wol) }}
+        </span>
+      </div>
+
       <div class="card-actions">
         <button class="btn btn-wake" (click)="wakeComputer(computer)"
                 [disabled]="computer.status === 'online' || wakingComputers[computer.id]"
+                [title]="computer.status === 'online' ? 'Computer is already online' : 'Send Wake-on-LAN packet'"
                 *ngIf="canOperate(computer, group)">
           <span *ngIf="wakingComputers[computer.id]" class="spinner-sm"></span>
           <svg *ngIf="!wakingComputers[computer.id]" class="icon" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4.09 12.97H11L9 22 19.91 10H13z"/></svg>
-          {{ wakingComputers[computer.id] ? 'Sending...' : 'Wake Up' }}
+          {{ wakingComputers[computer.id] ? 'Sending…' : 'Wake up' }}
         </button>
         <button class="btn btn-shutdown" (click)="shutdownComputer(computer)"
                 [disabled]="computer.status !== 'online' || shuttingDown[computer.id]"
+                title="Shutdown via SSH"
                 *ngIf="computer.has_ssh && canOperate(computer, group)">
           <span *ngIf="shuttingDown[computer.id]" class="spinner-sm"></span>
           <svg *ngIf="!shuttingDown[computer.id]" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
-          {{ shuttingDown[computer.id] ? 'Shutting down...' : 'Shutdown' }}
+          {{ shuttingDown[computer.id] ? 'Shutting down…' : 'Shutdown' }}
         </button>
         <button class="btn btn-terminal" (click)="openTerminal(computer)"
                 [disabled]="computer.status !== 'online'"
+                title="Open SSH terminal"
                 *ngIf="computer.has_ssh && canOperate(computer, group)">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
           Terminal
@@ -167,25 +227,6 @@ import { OsIconComponent } from '../../components/os-icon/os-icon.component';
   `,
   styles: [`
     .dashboard { padding: 24px; max-width: 1400px; margin: 0 auto; }
-    .dashboard-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 32px;
-      flex-wrap: wrap;
-      gap: 16px;
-    }
-    .header-left { display: flex; align-items: baseline; gap: 12px; }
-    .header-left h1 { font-size: 1.75rem; font-weight: 800; color: var(--text-heading); margin: 0; }
-    .computer-count {
-      background: var(--bg-badge);
-      color: var(--text-secondary);
-      padding: 4px 12px;
-      border-radius: 20px;
-      font-size: 0.85rem;
-      font-weight: 600;
-    }
-    .header-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
     .search-box {
       display: flex;
       align-items: center;
@@ -231,18 +272,6 @@ import { OsIconComponent } from '../../components/os-icon/os-icon.component';
       white-space: nowrap;
     }
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .btn-outline {
-      background: var(--bg-card);
-      border: 2px solid var(--border);
-      color: var(--text-secondary);
-      box-shadow: 0 2px 4px rgba(0,0,0,0.05);
-    }
-    .btn-outline:hover:not(:disabled) { 
-      border-color: var(--accent); 
-      color: var(--accent);
-      box-shadow: 0 4px 8px rgba(0,102,204,0.15);
-      transform: translateY(-1px);
-    }
     .btn-success { background: linear-gradient(135deg, #10b981, #059669); color: white; }
     .btn-success:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(16,185,129,0.4); }
     .btn-sm { padding: 8px 16px; font-size: 0.8rem; }
@@ -322,18 +351,6 @@ import { OsIconComponent } from '../../components/os-icon/os-icon.component';
       box-shadow: var(--shadow-lg);
       border-color: var(--accent);
     }
-    .card-header-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      margin-bottom: 14px;
-    }
-    .card-header-row h3 {
-      font-size: 1.1rem;
-      font-weight: 700;
-      color: var(--text-heading);
-      margin: 0;
-    }
     .status-badge {
       display: flex;
       align-items: center;
@@ -355,27 +372,6 @@ import { OsIconComponent } from '../../components/os-icon/os-icon.component';
     .status-offline .status-dot { background: #ef4444; }
     .status-unknown { background: #f8fafc; color: #64748b; }
     .status-unknown .status-dot { background: #94a3b8; }
-
-    .card-details { margin-bottom: 16px; }
-    .detail-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 4px 0;
-      font-size: 0.85rem;
-    }
-    .detail-label {
-      color: var(--text-muted);
-      font-weight: 600;
-      min-width: 52px;
-      text-transform: uppercase;
-      font-size: 0.7rem;
-      letter-spacing: 0.5px;
-    }
-    .detail-value { color: var(--text-secondary); }
-    .detail-value.mac { font-family: 'Consolas', monospace; font-size: 0.8rem; }
-    .detail-value.time { font-size: 0.8rem; color: #94a3b8; }
-    .detail-value.os-display { display: flex; align-items: center; gap: 5px; }
 
     .card-actions {
       display: flex;
@@ -408,13 +404,247 @@ import { OsIconComponent } from '../../components/os-icon/os-icon.component';
       animation: spin 0.8s linear infinite;
     }
 
+    /* ===== Modern dashboard refresh ===== */
+    .dashboard-hero {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 24px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+    .hero-copy .eyebrow {
+      display: inline-block;
+      color: var(--accent);
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 2px;
+      margin-bottom: 8px;
+    }
+    .hero-copy h1 {
+      margin: 0;
+      color: var(--text-heading);
+      font-size: clamp(1.6rem, 3vw, 2.15rem);
+      font-weight: 800;
+      letter-spacing: -0.8px;
+      line-height: 1.12;
+    }
+    .hero-copy p {
+      margin: 8px 0 0;
+      color: var(--text-secondary);
+      font-size: 0.92rem;
+    }
+    .btn-refresh {
+      background: var(--accent);
+      color: white;
+      box-shadow: 0 8px 20px var(--accent-glow);
+    }
+    .btn-refresh:hover:not(:disabled) {
+      background: var(--accent-hover);
+      transform: translateY(-1px);
+    }
+
+    .overview-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .overview-card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 16px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: inherit;
+      transition: box-shadow 0.2s, border-color 0.2s;
+      box-shadow: var(--shadow);
+    }
+    .overview-icon {
+      width: 42px; height: 42px;
+      border-radius: 12px;
+      display: inline-flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      background: var(--bg-badge);
+      color: var(--text-secondary);
+    }
+    .overview-icon .icon { width: 21px; height: 21px; }
+    .overview-total .overview-icon { background: rgba(59,130,246,0.12); color: #2563eb; }
+    .overview-online .overview-icon { background: rgba(16,185,129,0.13); color: #059669; }
+    .overview-offline .overview-icon { background: rgba(239,68,68,0.11); color: #dc2626; }
+    .overview-unknown .overview-icon { background: rgba(148,163,184,0.15); color: #64748b; }
+    .overview-text { display: flex; flex-direction: column; min-width: 0; }
+    .overview-text strong { font-size: 1.45rem; line-height: 1; font-weight: 800; color: var(--text-heading); }
+    .overview-text small { margin-top: 4px; color: var(--text-muted); font-size: 0.75rem; font-weight: 600; }
+
+    .dashboard-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 26px;
+      flex-wrap: wrap;
+    }
+    .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filter-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .filter-pill:hover { border-color: var(--accent); color: var(--accent); }
+    .filter-pill.active { background: var(--accent); border-color: var(--accent); color: white; }
+    .dashboard-toolbar .search-box { max-width: 340px; }
+
+    .computer-card {
+      padding: 0;
+      border-width: 1px;
+      border-radius: 18px;
+      background: var(--bg-card);
+      display: flex;
+      flex-direction: column;
+    }
+    .computer-card::before { height: 4px; }
+    .computer-card.online { border-color: rgba(16,185,129,0.28); }
+    .computer-card.offline { border-color: rgba(239,68,68,0.22); }
+    .computer-card:hover { transform: translateY(-3px); }
+
+    .card-top {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 18px 18px 12px;
+    }
+    .card-top .status-badge { flex-shrink: 0; }
+    .computer-avatar {
+      width: 44px; height: 44px;
+      border-radius: 13px;
+      display: inline-flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      background: var(--bg-page);
+      border: 1px solid var(--border);
+    }
+    .computer-avatar.avatar-online { background: rgba(16,185,129,0.10); border-color: rgba(16,185,129,0.25); }
+    .computer-avatar .icon { width: 22px; height: 22px; }
+    .computer-title { flex: 1; min-width: 0; }
+    .computer-title h3 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 750;
+      color: var(--text-heading);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .computer-mac {
+      display: block;
+      margin-top: 3px;
+      color: var(--text-muted);
+      font-family: 'Consolas', monospace;
+      font-size: 0.71rem;
+      letter-spacing: 0.2px;
+    }
+
+    .card-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 4px 18px 14px;
+    }
+    .meta-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      font-size: 0.8rem;
+    }
+    .meta-icon { color: var(--text-muted); display: inline-flex; flex-shrink: 0; }
+    .meta-icon .icon { width: 14px; height: 14px; }
+    .meta-label {
+      width: 26px;
+      flex-shrink: 0;
+      color: var(--text-muted);
+      font-size: 0.65rem;
+      font-weight: 800;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+    }
+    .meta-value {
+      color: var(--text-secondary);
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .meta-value.os-value { display: inline-flex; align-items: center; gap: 6px; }
+    .meta-description .meta-value { white-space: normal; }
+
+    .card-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin: auto 0 0;
+      padding: 10px 18px;
+      border-top: 1px solid var(--border);
+      background: var(--bg-page);
+      color: var(--text-muted);
+      font-size: 0.7rem;
+      flex-wrap: wrap;
+    }
+    .last-seen, .last-wol { display: inline-flex; align-items: center; gap: 6px; }
+    .last-wol .icon { width: 11px; height: 11px; color: var(--warning); }
+    .live-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--text-muted);
+      display: inline-block;
+    }
+    .live-dot.live { background: var(--success); box-shadow: 0 0 0 3px rgba(16,185,129,0.15); }
+    .card-actions {
+      padding: 12px 18px 16px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+      gap: 8px;
+    }
+    .card-actions .btn { justify-content: center; padding: 10px 10px; font-size: 0.78rem; }
+    .btn-wake, .btn-shutdown, .btn-terminal { border-radius: 11px; }
+
+    .group-header {
+      background: linear-gradient(90deg, var(--bg-card), var(--bg-page));
+      border: 1px solid var(--border);
+      border-left-width: 4px;
+      border-radius: 14px;
+    }
+    .group-name { letter-spacing: -0.2px; }
+
+    :host-context(html.dark) .status-online { background: rgba(16,185,129,0.14); color: #6ee7b7; }
+    :host-context(html.dark) .status-offline { background: rgba(239,68,68,0.14); color: #fca5a5; }
+    :host-context(html.dark) .status-unknown { background: rgba(148,163,184,0.14); color: #cbd5e1; }
+    :host-context(html.dark) .card-footer { background: rgba(15,23,42,0.35); }
+    :host-context(html.dark) .group-header { background: linear-gradient(90deg, var(--bg-card), var(--bg-page)); }
+
+    @media (max-width: 900px) {
+      .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     @media (max-width: 768px) {
       .dashboard { padding: 16px; }
-      .dashboard-header { flex-direction: column; align-items: stretch; }
-      .header-actions { flex-direction: column; }
-      .search-box input { min-width: 100px; }
+      .dashboard-hero { align-items: flex-start; }
+      .overview-grid { gap: 8px; }
+      .overview-card { padding: 12px; }
+      .overview-text strong { font-size: 1.2rem; }
+      .dashboard-toolbar { flex-direction: column; align-items: stretch; }
+      .dashboard-toolbar .search-box { max-width: none; }
+      .filter-pill { flex: 1 1 auto; justify-content: center; }
       .computer-grid { grid-template-columns: 1fr; }
-      .card-actions { flex-direction: column; }
+      .card-actions { grid-template-columns: 1fr; }
       .card-actions .btn { width: 100%; justify-content: center; }
     }
   `]
@@ -429,6 +659,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   loading = true;
   refreshing = false;
   searchTerm = '';
+  statusFilter: 'all' | 'online' | 'offline' | 'unknown' = 'all';
   wakingComputers: { [key: number]: boolean } = {};
   shuttingDown: { [key: number]: boolean } = {};
   wakingGroup: number | null = null;
@@ -441,6 +672,64 @@ export class DashboardComponent implements OnInit, OnDestroy {
     private notify: NotificationService,
     private auth: AuthService
   ) {}
+
+  get username(): string {
+    return this.auth.currentUser?.username || 'there';
+  }
+
+  get greeting(): string {
+    const hour = new Date().getHours();
+    if (hour < 12) return 'Good morning';
+    if (hour < 18) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  get totalCount(): number { return this.computers.length; }
+  get onlineCount(): number { return this.computers.filter(c => c.status === 'online').length; }
+  get offlineCount(): number { return this.computers.filter(c => c.status === 'offline').length; }
+  get unknownCount(): number { return this.computers.filter(c => c.status === 'unknown').length; }
+  get visibleGroupsCount(): number {
+    return this.groups.filter(group => this.getGroupComputers(group).length > 0).length;
+  }
+
+  setStatusFilter(filter: 'all' | 'online' | 'offline' | 'unknown'): void {
+    this.statusFilter = filter;
+    this.filterComputers();
+  }
+
+  private matchesStatus(computer: DashboardComputer): boolean {
+    return this.statusFilter === 'all' || computer.status === this.statusFilter;
+  }
+
+  osLabel(type: string): string {
+    const labels: { [key: string]: string } = {
+      windows: 'Windows',
+      linux: 'Linux',
+      macos: 'macOS',
+      unknown: 'Unknown'
+    };
+    return labels[type] || type || 'Unknown';
+  }
+
+  private parseUtcDate(dateStr: string): Date {
+    const hasZone = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(dateStr);
+    return new Date(hasZone ? dateStr : `${dateStr}Z`);
+  }
+
+  timeAgo(dateStr: string | null): string {
+    if (!dateStr) return 'never';
+    const then = this.parseUtcDate(dateStr).getTime();
+    if (Number.isNaN(then)) return 'unknown';
+    const seconds = Math.max(0, Math.floor((Date.now() - then) / 1000));
+    if (seconds < 60) return 'just now';
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    if (days < 30) return `${days}d ago`;
+    return this.parseUtcDate(dateStr).toLocaleDateString();
+  }
 
   ngOnInit(): void {
     this.loadDashboard();
@@ -480,13 +769,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   filterComputers(): void {
     const term = this.searchTerm.toLowerCase();
-    const filtered = term
-      ? this.computers.filter(c =>
-          c.name.toLowerCase().includes(term) ||
-          c.ip_address?.toLowerCase().includes(term) ||
-          c.mac_address.toLowerCase().includes(term)
-        )
-      : this.computers;
+    const matchesSearch = (c: DashboardComputer) =>
+      !term ||
+      c.name.toLowerCase().includes(term) ||
+      c.ip_address?.toLowerCase().includes(term) ||
+      c.mac_address.toLowerCase().includes(term);
+
+    const filtered = this.computers.filter(c => this.matchesStatus(c) && matchesSearch(c));
 
     // Gather grouped computer IDs
     const groupedIds = new Set<number>();
@@ -500,9 +789,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
   getGroupComputers(group: DashboardGroup): DashboardComputer[] {
     const term = this.searchTerm.toLowerCase();
     return this.computers.filter(c => {
-      const inGroup = group.computer_ids.includes(c.id);
-      if (!term) return inGroup;
-      return inGroup && (
+      if (!group.computer_ids.includes(c.id) || !this.matchesStatus(c)) return false;
+      if (!term) return true;
+      return (
         c.name.toLowerCase().includes(term) ||
         c.ip_address?.toLowerCase().includes(term) ||
         c.mac_address.toLowerCase().includes(term)
@@ -582,10 +871,12 @@ export class DashboardComponent implements OnInit, OnDestroy {
             const c = this.computers.find(comp => comp.id === s.id);
             if (c) {
               c.status = s.status;
+              c.os_type = s.os_type || c.os_type;
               c.last_checked = s.last_checked;
             }
           });
         }
+        this.filterComputers();
         this.refreshing = false;
       },
       error: () => {
@@ -608,12 +899,12 @@ export class DashboardComponent implements OnInit, OnDestroy {
     if (computer) {
       computer.status = update.status;
       computer.last_checked = update.last_checked;
+      this.filterComputers();
     }
   }
 
   formatTime(dateStr: string | null): string {
     if (!dateStr) return 'Never';
-    const d = new Date(dateStr);
-    return d.toLocaleString();
+    return this.parseUtcDate(dateStr).toLocaleString();
   }
 }

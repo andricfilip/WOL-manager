@@ -46,7 +46,12 @@ import { OsIconComponent } from '../../../components/os-icon/os-icon.component';
               <td class="bold">{{ c.name }}</td>
               <td class="mono">{{ c.mac_address }}</td>
               <td>{{ c.ip_address || '-' }}</td>
-              <td><app-os-icon [type]="c.os_type"></app-os-icon></td>
+              <td>
+                <span class="os-pill">
+                  <app-os-icon [type]="c.os_type"></app-os-icon>
+                  {{ osLabel(c.os_type) }}
+                </span>
+              </td>
               <td>
                 <span class="badge" [class.badge-success]="c.status === 'online'"
                       [class.badge-danger]="c.status === 'offline'">
@@ -145,6 +150,11 @@ import { OsIconComponent } from '../../../components/os-icon/os-icon.component';
     tr:hover td { background: var(--bg-row-hover); }
     .bold { font-weight: 600; color: var(--text-primary); }
     .mono { font-family: monospace; font-size: 0.8rem; }
+    .os-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      color: var(--text-secondary); font-size: 0.78rem; font-weight: 600;
+      white-space: nowrap;
+    }
     .badge { display: inline-block; padding: 3px 10px; border-radius: 10px; font-size: 0.7rem; font-weight: 600; text-transform: uppercase; }
     .badge-success { background: #ecfdf5; color: #065f46; }
     .badge-danger { background: #fef2f2; color: #991b1b; }
@@ -216,6 +226,16 @@ export class AdminComputersComponent implements OnInit {
           (c.ip_address || '').toLowerCase().includes(q)
         )
       : [...this.computers];
+  }
+
+  osLabel(type: string): string {
+    const labels: { [key: string]: string } = {
+      windows: 'Windows',
+      linux: 'Linux',
+      macos: 'macOS',
+      unknown: 'Unknown'
+    };
+    return labels[type] || type || 'Unknown';
   }
 
   deleteComputer(c: Computer): void {

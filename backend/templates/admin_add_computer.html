@@ -262,8 +262,10 @@
             <div class="form-group">
                 <label for="os_type"><i class="fas fa-laptop"></i> {{ t('comp_os_label') }}</label>
                 <select id="os_type" name="os_type" required>
-                    <option value="linux" selected>Linux</option>
+                    <option value="unknown" selected>{{ t('comp_os_unknown_opt') }}</option>
+                    <option value="linux">Linux</option>
                     <option value="windows">Windows</option>
+                    <option value="macos">macOS</option>
                     <option value="unknown">{{ t('comp_os_unknown_opt') }}</option>
                 </select>
                 <small style="color: #666; display: block; margin-top: 0.5rem;">

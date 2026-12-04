@@ -6,7 +6,7 @@ from flask_limiter.util import get_remote_address
 from datetime import datetime
 from config import config
 from models import db, User, Computer, WOLLog, ShutdownLog, AuditLog, ComputerGroup, UptimeLog, AppSettings, UserComputerPreference
-from wol import send_wol_packet, validate_mac_address, check_host_status, shutdown_computer_ssh
+from wol import send_wol_packet, validate_mac_address, check_host_status, shutdown_computer_ssh, detect_os_details
 from encryption import verify_encryption_setup
 from security import init_security, admin_required, validate_admin_status
 import app_config  # Application branding and configuration
@@ -1036,7 +1036,7 @@ def admin_add_computer():
             mac_address=mac_address,
             ip_address=ip_address if ip_address else None,
             description=description if description else None,
-            os_type=request.form.get('os_type', 'linux'),
+            os_type=request.form.get('os_type', 'unknown'),
             ssh_host=request.form.get('ssh_host', '').strip() or None,
             ssh_port=int(request.form.get('ssh_port', 22)),
             ssh_username=request.form.get('ssh_username', '').strip() or None,
@@ -1115,7 +1115,7 @@ def admin_edit_computer(computer_id):
         mac_address = request.form.get('mac_address', '').strip().upper()
         computer.ip_address = request.form.get('ip_address', '').strip() or None
         computer.description = request.form.get('description', '').strip() or None
-        computer.os_type = request.form.get('os_type', 'linux')
+        computer.os_type = request.form.get('os_type', 'unknown')
         assigned_user_ids = request.form.getlist('assigned_users')
         
         # SSH configuration
@@ -1653,7 +1653,7 @@ def edit_computer(computer_id):
         computer.name = request.form.get('name', '').strip()
         computer.ip_address = request.form.get('ip_address', '').strip() or None
         computer.description = request.form.get('description', '').strip() or None
-        computer.os_type = request.form.get('os_type', 'linux')
+        computer.os_type = request.form.get('os_type', 'unknown')
 
         computer.ssh_host = request.form.get('ssh_host', '').strip() or None
         computer.ssh_port = int(request.form.get('ssh_port', 22))
@@ -1817,6 +1817,23 @@ def user_has_computers():
     has_computers = len(current_user.computers) > 0
     return jsonify({'has_computers': has_computers})
 
+@app.route('/api/detect-os', methods=['POST'])
+@login_required
+@limiter.limit("30 per minute", key_func=get_real_ip)
+def detect_os_endpoint():
+    """Admin: detect OS for an IP using ports, banners, HTTP headers and TTL."""
+    if not validate_admin_status(current_user.id):
+        return jsonify({'success': False, 'message': 'Access denied'}), 403
+
+    data = request.get_json(silent=True) or {}
+    ip_address = (data.get('ip_address') or '').strip()
+    if not ip_address:
+        return jsonify({'success': False, 'message': 'IP address is required'}), 400
+
+    result = detect_os_details(ip_address, timeout=0.8)
+    return jsonify({'success': True, 'data': result})
+
+
 @app.route('/api/computer/<int:computer_id>/status', methods=['GET'])
 @login_required
 def check_computer_status(computer_id):
@@ -1830,12 +1847,12 @@ def check_computer_status(computer_id):
     # Check status
     is_online, status = check_host_status(computer.ip_address)
     
-    # Auto-detect OS if computer is online
-    if is_online and computer.ip_address:
-        from wol import detect_os_type
-        detected_os = detect_os_type(computer.ip_address)
-        if detected_os != 'unknown':
-            computer.os_type = detected_os
+    # Auto-detect only when the OS is still unknown. This preserves a manual
+    # admin choice and avoids overwriting a correct value with a weak probe.
+    if is_online and computer.ip_address and computer.os_type in (None, '', 'unknown'):
+        details = detect_os_details(computer.ip_address, timeout=0.8)
+        if details['os_type'] != 'unknown':
+            computer.os_type = details['os_type']
     
     # Update database
     computer.status = status
@@ -1846,6 +1863,7 @@ def check_computer_status(computer_id):
         'success': True,
         'status': status,
         'is_online': is_online,
+        'os_type': computer.os_type or 'unknown',
         'last_checked': computer.last_checked.isoformat() if computer.last_checked else None
     })
 
@@ -1854,7 +1872,6 @@ def check_computer_status(computer_id):
 def check_all_computers_status():
     """Check status for all assigned computers in PARALLEL"""
     from concurrent.futures import ThreadPoolExecutor
-    from wol import detect_os_type
     
     # Get computers assigned to current user
     computers = current_user.computers if not current_user.is_admin else Computer.query.all()
@@ -1866,11 +1883,11 @@ def check_all_computers_status():
         
         is_online, status = check_host_status(computer.ip_address)
         
-        # Auto-detect OS if computer is online
-        if is_online:
-            detected_os = detect_os_type(computer.ip_address)
-            if detected_os != 'unknown':
-                computer.os_type = detected_os
+        # Auto-detect only when the OS is still unknown.
+        if is_online and computer.os_type in (None, '', 'unknown'):
+            details = detect_os_details(computer.ip_address, timeout=0.8)
+            if details['os_type'] != 'unknown':
+                computer.os_type = details['os_type']
         
         # Log uptime change if status changed
         old_status = computer.status
@@ -1891,6 +1908,7 @@ def check_all_computers_status():
             'name': computer.name,
             'status': status,
             'is_online': is_online,
+            'os_type': computer.os_type or 'unknown',
             'has_ssh': has_ssh,
             'last_checked': computer.last_checked.isoformat()
         }
@@ -1912,7 +1930,9 @@ def check_all_computers_status():
     
     return jsonify({
         'success': True,
-        'results': results
+        # Keep the legacy top-level shape and the Angular data envelope.
+        'results': results,
+        'data': {'results': results}
     })
 
 # ==================== GROUP MANAGEMENT ====================
@@ -2215,7 +2235,7 @@ def _serialize_computer(computer, include_ssh=False):
         'ip_address': computer.ip_address,
         'description': computer.description,
         'status': computer.status or 'unknown',
-        'os_type': computer.os_type or 'linux',
+        'os_type': computer.os_type or 'unknown',
         'last_wol': computer.last_wol.isoformat() if computer.last_wol else None,
         'last_shutdown': computer.last_shutdown.isoformat() if computer.last_shutdown else None,
         'last_checked': computer.last_checked.isoformat() if computer.last_checked else None,
@@ -2568,7 +2588,7 @@ def angular_admin_create_computer():
         name=name, mac_address=mac_address,
         ip_address=data.get('ip_address', '').strip() or None,
         description=data.get('description', '').strip() or None,
-        os_type=data.get('os_type', 'linux'),
+        os_type=data.get('os_type', 'unknown'),
         ssh_host=data.get('ssh_host', '').strip() or None,
         ssh_port=int(data.get('ssh_port', 22)),
         ssh_username=data.get('ssh_username', '').strip() or None,

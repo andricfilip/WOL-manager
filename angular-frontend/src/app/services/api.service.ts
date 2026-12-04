@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { ApiResponse, DashboardData, HistoryData, StatisticsResponse } from '../models/api.model';
-import { Computer, ComputerStatus, ComputerFormData, ComputerGroup, GroupFormData, AppSettings } from '../models/computer.model';
+import { Computer, ComputerStatus, ComputerFormData, ComputerGroup, GroupFormData, AppSettings, OsDetectionResult } from '../models/computer.model';
 import { User } from '../models/user.model';
 
 @Injectable({
@@ -39,6 +39,12 @@ export class ApiService {
 
   getComputer(computerId: number): Observable<ApiResponse<{ computer: Computer }>> {
     return this.http.get<ApiResponse<{ computer: Computer }>>(`/api/computers/${computerId}`);
+  }
+
+  detectOs(ipAddress: string): Observable<ApiResponse<OsDetectionResult>> {
+    return this.http.post<ApiResponse<OsDetectionResult>>('/api/detect-os', {
+      ip_address: ipAddress
+    });
   }
 
   // ==================== History ====================
