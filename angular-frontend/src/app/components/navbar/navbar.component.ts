@@ -151,7 +151,8 @@ import { Subscription, filter } from 'rxjs';
       top: 0; left: 0; bottom: 0;
       width: 230px;
       background: var(--bg-sidebar);
-      border-right: 1px solid var(--border);
+      border-right: 1px solid var(--sidebar-border);
+      box-shadow: 6px 0 24px rgba(15,23,42,0.10);
       display: flex;
       flex-direction: column;
       z-index: 1000;
@@ -166,11 +167,12 @@ import { Subscription, filter } from 'rxjs';
       padding: 20px 18px 16px;
       font-size: 1.1rem;
       font-weight: 800;
-      color: var(--accent);
-      border-bottom: 1px solid var(--border);
+      color: #ffffff;
+      border-bottom: 1px solid var(--sidebar-border);
       letter-spacing: -0.3px;
       flex-shrink: 0;
     }
+    .sidebar-brand .brand-icon { color: #38bdf8; }
     .brand-name { font-size: 1rem; }
 
     .sidebar-nav {
@@ -186,7 +188,7 @@ import { Subscription, filter } from 'rxjs';
     .nav-section {
       font-size: 0.65rem;
       font-weight: 700;
-      color: var(--text-muted);
+      color: var(--sidebar-text-muted);
       text-transform: uppercase;
       letter-spacing: 1px;
       padding: 6px 8px 4px;
@@ -199,7 +201,7 @@ import { Subscription, filter } from 'rxjs';
       padding: 9px 12px;
       border-radius: 10px;
       text-decoration: none;
-      color: var(--text-secondary);
+      color: var(--sidebar-text);
       font-size: 0.875rem;
       font-weight: 500;
       cursor: pointer;
@@ -210,28 +212,29 @@ import { Subscription, filter } from 'rxjs';
       transition: background 0.15s, color 0.15s;
     }
     .sidebar-link:hover {
-      background: var(--bg-row-hover);
-      color: var(--text-primary);
+      background: var(--sidebar-hover);
+      color: #ffffff;
     }
     .sidebar-link.active {
       background: var(--accent);
       color: white;
       font-weight: 600;
+      box-shadow: 0 6px 16px rgba(0,102,204,0.28);
     }
     .link-icon { font-size: 1rem; width: 20px; text-align: center; flex-shrink: 0; }
     .link-label { flex: 1; }
 
     .sidebar-bottom {
       padding: 10px 10px 16px;
-      border-top: 1px solid var(--border);
+      border-top: 1px solid var(--sidebar-border);
       display: flex;
       flex-direction: column;
       gap: 2px;
       flex-shrink: 0;
     }
-    .theme-link { color: var(--text-secondary); }
-    .logout-link { color: #e63946; }
-    .logout-link:hover { background: rgba(239,68,68,0.1); color: #dc2626; }
+    .theme-link { color: var(--sidebar-text); }
+    .logout-link { color: #fca5a5; }
+    .logout-link:hover { background: rgba(239,68,68,0.16); color: #fecaca; }
 
     /* ===== DESKTOP: sidebar always visible ===== */
     @media (min-width: 769px) {

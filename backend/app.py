@@ -2935,50 +2935,36 @@ def statistics():
 @app.route('/api/statistics/data', methods=['GET'])
 @login_required
 def statistics_data():
-    """Get statistics data for charts"""
-    from sqlalchemy import func
+    """Get statistics data for charts and timeline."""
     import datetime as dt
-    
+
     days = request.args.get('days', 7, type=int)
-    days = min(days, 90)  # Max 90 days
-    
-    cutoff = datetime.utcnow() - dt.timedelta(days=days)
-    
+    days = max(1, min(days, 90))
+    now = datetime.utcnow()
+    cutoff = now - dt.timedelta(days=days)
+    total_seconds = float(days * 86400)
+
     if current_user.is_admin:
         computers = Computer.query.all()
     else:
         computers = current_user.computers
-    
+
     computer_stats = []
-    stats_dirty = False
     for computer in computers:
-        # Uptime logs
         logs = UptimeLog.query.filter(
             UptimeLog.computer_id == computer.id,
             UptimeLog.timestamp >= cutoff
         ).order_by(UptimeLog.timestamp).all()
 
-        # If no uptime logs, create a baseline entry from live status
-        if not logs and computer.ip_address:
-            try:
-                is_online, status = check_host_status(computer.ip_address)
-                if status in ('online', 'offline'):
-                    baseline_time = datetime.utcnow()
-                    baseline_entry = UptimeLog(
-                        computer_id=computer.id,
-                        status=status,
-                        timestamp=baseline_time
-                    )
-                    db.session.add(baseline_entry)
-                    computer.status = status
-                    computer.last_checked = baseline_time
-                    stats_dirty = True
-                    logs = [baseline_entry]
-            except Exception:
-                pass
-        
-        # If no UptimeLog entries, build from WOL + Shutdown logs
-        if not logs:
+        events = [
+            (log.timestamp, log.status)
+            for log in logs
+            if log.status in ('online', 'offline')
+        ]
+
+        # Fall back to Wake/Shutdown logs for installations that do not have
+        # UptimeLog history yet.
+        if not events:
             wol_logs = WOLLog.query.filter(
                 WOLLog.computer_id == computer.id,
                 WOLLog.timestamp >= cutoff,
@@ -2989,52 +2975,67 @@ def statistics_data():
                 ShutdownLog.timestamp >= cutoff,
                 ShutdownLog.status == 'success'
             ).all()
-            combined = []
-            for w in wol_logs:
-                combined.append((w.timestamp, 'online'))
-            for s in shutdown_logs_list:
-                combined.append((s.timestamp, 'offline'))
-            combined.sort(key=lambda x: x[0])
-        else:
-            combined = [(l.timestamp, l.status) for l in logs]
-        
-        # Calculate total online time
+            events = [(w.timestamp, 'online') for w in wol_logs]
+            events += [(s.timestamp, 'offline') for s in shutdown_logs_list]
+            events.sort(key=lambda item: item[0])
+
+        # Find the last known state before the selected period. This makes the
+        # timeline and uptime calculation start from the correct state at
+        # midnight/first day instead of always assuming "offline".
+        previous = UptimeLog.query.filter(
+            UptimeLog.computer_id == computer.id,
+            UptimeLog.timestamp < cutoff
+        ).order_by(UptimeLog.timestamp.desc()).first()
+        initial_status = previous.status if previous and previous.status in ('online', 'offline') else None
+
+        # If there is no history at all, use the latest known status as a
+        # baseline only when it was checked inside the selected period.
+        if not events and not initial_status:
+            if computer.status in ('online', 'offline') and computer.last_checked and computer.last_checked >= cutoff:
+                events = [(computer.last_checked, computer.status)]
+
+        timeline_events = []
+        if initial_status:
+            timeline_events.append((cutoff, initial_status))
+        timeline_events.extend(
+            (max(timestamp, cutoff), status)
+            for timestamp, status in events
+            if status in ('online', 'offline')
+        )
+        timeline_events.sort(key=lambda item: item[0])
+
+        # Calculate online time as intersection with [cutoff, now].
         online_seconds = 0.0
-        last_online_time = None
-        for ts, status in combined:
-            if status == 'online':
-                last_online_time = ts
-            elif status == 'offline' and last_online_time:
-                online_seconds += (ts - last_online_time).total_seconds()
-                last_online_time = None
-        
-        # If still online, count up to now (even if status is stale)
-        if last_online_time:
-            online_seconds += (datetime.utcnow() - last_online_time).total_seconds()
-        
-        total_seconds = float(days * 86400)
+        current_status = None
+        current_start = None
+        for timestamp, status in timeline_events:
+            point = min(timestamp, now)
+            if current_status == 'online' and current_start is not None:
+                online_seconds += max(0.0, (point - current_start).total_seconds())
+            current_status = status
+            current_start = point
+        if current_status == 'online' and current_start is not None:
+            online_seconds += max(0.0, (now - current_start).total_seconds())
+
         uptime_pct = round((online_seconds / total_seconds) * 100, 1) if total_seconds > 0 else 0.0
-        
-        # WoL count
+        uptime_pct = max(0.0, min(100.0, uptime_pct))
+
         wol_count = WOLLog.query.filter(
             WOLLog.computer_id == computer.id,
-            WOLLog.timestamp >= cutoff
+            WOLLog.timestamp >= cutoff,
+            WOLLog.status == 'sent'
         ).count()
-        
-        # Shutdown count
+
         shutdown_count = ShutdownLog.query.filter(
             ShutdownLog.computer_id == computer.id,
             ShutdownLog.timestamp >= cutoff
         ).count()
-        
-        # Timeline data
-        timeline = []
-        for ts, status in combined:
-            timeline.append({
-                'time': ts.isoformat(),
-                'status': status
-            })
-        
+
+        timeline = [
+            {'time': timestamp.isoformat() + 'Z', 'status': status}
+            for timestamp, status in timeline_events
+        ]
+
         computer_stats.append({
             'id': computer.id,
             'name': computer.name,
@@ -3046,12 +3047,6 @@ def statistics_data():
             'shutdown_count': shutdown_count,
             'timeline': timeline
         })
-    
-    if stats_dirty:
-        try:
-            db.session.commit()
-        except Exception:
-            db.session.rollback()
 
     return jsonify({'success': True, 'stats': computer_stats, 'days': days})
 

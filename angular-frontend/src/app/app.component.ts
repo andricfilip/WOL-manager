@@ -19,8 +19,17 @@ import { AuthService } from './services/auth.service';
   styles: [`
     .app-main {
       min-height: 100vh;
-      background: var(--bg-page);
+      background:
+        radial-gradient(1000px 480px at 8% -8%, var(--accent-glow), transparent 65%),
+        radial-gradient(900px 500px at 100% 0%, rgba(56,189,248,0.08), transparent 60%),
+        var(--bg-page);
       transition: background-color 0.25s;
+    }
+    :host-context(html.dark) .app-main {
+      background:
+        radial-gradient(1000px 480px at 8% -8%, rgba(59,130,246,0.10), transparent 65%),
+        radial-gradient(900px 500px at 100% 0%, rgba(56,189,248,0.05), transparent 60%),
+        var(--bg-page);
     }
     /* Desktop: sidebar visible, push content right */
     @media (min-width: 769px) {

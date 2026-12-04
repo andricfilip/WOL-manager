@@ -14,8 +14,12 @@ Chart.register(...registerables);
   imports: [CommonModule, OsIconComponent],
   template: `
     <div class="statistics-page">
-      <div class="page-header">
-        <h1><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg> Statistics</h1>
+      <div class="stats-hero">
+        <div class="stats-hero-copy">
+          <span class="eyebrow">INSIGHTS</span>
+          <h1>Statistics</h1>
+          <p>Uptime, wake-ups and shutdown activity across your machines.</p>
+        </div>
         <div class="period-selector">
           <button *ngFor="let p of periods" class="period-btn"
                   [class.active]="selectedPeriod === p.days"
@@ -30,7 +34,15 @@ Chart.register(...registerables);
         <p>Loading statistics...</p>
       </div>
 
-      <ng-container *ngIf="!loading">
+      <div *ngIf="!loading && stats.length === 0" class="empty-state">
+        <div class="empty-icon">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg>
+        </div>
+        <h2>No statistics yet</h2>
+        <p>Uptime data will appear after the status monitor records some activity.</p>
+      </div>
+
+      <ng-container *ngIf="!loading && stats.length > 0">
         <!-- Summary Cards -->
         <div class="stats-summary">
           <div class="stat-card">
@@ -182,25 +194,42 @@ Chart.register(...registerables);
       box-sizing: border-box;
       overflow-x: hidden;
     }
-    .page-header {
+    .stats-hero {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-end;
       margin-bottom: 24px;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 16px;
     }
-    .page-header h1 {
-      font-size: 1.6rem;
+    .stats-hero-copy .eyebrow {
+      display: inline-block;
+      color: var(--accent);
+      font-size: 0.7rem;
       font-weight: 800;
+      letter-spacing: 2px;
+      margin-bottom: 8px;
+    }
+    .stats-hero h1 {
+      font-size: clamp(1.6rem, 3vw, 2.1rem);
+      font-weight: 800;
+      letter-spacing: -0.6px;
       color: var(--text-heading);
       margin: 0;
-      display: flex;
-      align-items: center;
-      gap: 8px;
     }
-    .page-header h1 .icon { width: 24px; height: 24px; flex-shrink: 0; }
-    .period-selector { display: flex; gap: 3px; background: var(--bg-badge); border-radius: 10px; padding: 3px; }
+    .stats-hero p {
+      margin: 8px 0 0;
+      color: var(--text-secondary);
+      font-size: 0.9rem;
+    }
+    .period-selector {
+      display: flex;
+      gap: 3px;
+      background: var(--bg-badge);
+      border-radius: 12px;
+      padding: 4px;
+      border: 1px solid var(--border);
+    }
     .period-btn {
       padding: 6px 13px;
       border: none;
@@ -215,7 +244,11 @@ Chart.register(...registerables);
     .period-btn.active { background: var(--bg-card); color: var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
     .period-btn:hover:not(.active) { color: var(--text-primary); }
 
-    .loading-state { text-align: center; padding: 80px 20px; color: var(--text-secondary); }
+    .loading-state, .empty-state { text-align: center; padding: 80px 20px; color: var(--text-secondary); }
+    .empty-icon { color: var(--text-muted); margin-bottom: 14px; }
+    .empty-icon .icon { width: 48px; height: 48px; }
+    .empty-state h2 { margin: 0 0 6px; color: var(--text-heading); font-size: 1.2rem; }
+    .empty-state p { margin: 0; font-size: 0.9rem; }
     .loader {
       width: 48px; height: 48px;
       border: 4px solid var(--loader-track);
@@ -299,7 +332,7 @@ Chart.register(...registerables);
 
     .act-row {
       display: grid;
-      grid-template-columns: 140px 1fr;
+      grid-template-columns: 180px 1fr;
       align-items: center;
       gap: 10px;
       padding: 10px 12px;
@@ -420,8 +453,9 @@ Chart.register(...registerables);
     /* â”€â”€ Mobile â”€â”€ */
     @media (max-width: 600px) {
       .statistics-page { padding: 12px; }
-      .page-header { margin-bottom: 16px; }
-      .page-header h1 { font-size: 1.3rem; }
+      .stats-hero { margin-bottom: 16px; align-items: flex-start; }
+      .stats-hero h1 { font-size: 1.3rem; }
+      .stats-hero p { font-size: 0.84rem; }
       .period-selector { width: 100%; }
       .period-btn { flex: 1; text-align: center; padding: 6px 8px; }
 
@@ -439,8 +473,9 @@ Chart.register(...registerables);
       .charts-row { grid-template-columns: 1fr; gap: 12px; margin-bottom: 16px; }
       .chart-wrap-pie { height: 200px; }
       .activity-list { max-height: none; }
-      .act-row { grid-template-columns: 110px 1fr; }
-      .act-name { font-size: 0.8rem; }
+      .act-row { grid-template-columns: 1fr; gap: 8px; }
+      .act-name { font-size: 0.82rem; }
+      .act-name-col { width: 100%; }
 
       .stats-grid { grid-template-columns: 1fr; gap: 10px; }
       .stat-detail-card { padding: 14px; }
@@ -502,16 +537,20 @@ export class StatisticsComponent implements OnInit, AfterViewInit {
 
     this.api.getStatistics(days).subscribe({
       next: (res: any) => {
-        if (res.success) {
+        if (res.success && Array.isArray(res.stats)) {
           this.stats = res.stats;
           this.calculateAllTimelines();
-          this.loading = false;
-          setTimeout(() => {
-            try { this.renderPieChart(); } catch (e) { console.error('Chart error:', e); }
-          }, 200);
+        } else {
+          this.stats = [];
+          this.notify.error(res.message || 'Failed to load statistics');
         }
+        this.loading = false;
+        setTimeout(() => {
+          try { this.renderPieChart(); } catch (e) { console.error('Chart error:', e); }
+        }, 200);
       },
       error: () => {
+        this.stats = [];
         this.notify.error('Failed to load statistics');
         this.loading = false;
       }
@@ -524,9 +563,14 @@ export class StatisticsComponent implements OnInit, AfterViewInit {
     }
   }
 
+  private parseEventTime(value: string): number {
+    const hasZone = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(value);
+    return new Date(hasZone ? value : `${value}Z`).getTime();
+  }
+
   private buildTimeline(stat: StatEntry): { status: string, percent: number, tooltip: string }[] {
     if (!stat.timeline || stat.timeline.length === 0) {
-      return [{ status: 'offline', percent: 100, tooltip: 'No activity recorded' }];
+      return [];
     }
 
     const totalMs = this.selectedPeriod * 24 * 60 * 60 * 1000;
@@ -535,12 +579,12 @@ export class StatisticsComponent implements OnInit, AfterViewInit {
 
     // Parse and sort events, discard duplicates outside window
     const events = stat.timeline
-      .map(e => ({ time: new Date(e.time).getTime(), status: e.status }))
+      .map(e => ({ time: this.parseEventTime(e.time), status: e.status }))
       .filter(e => !isNaN(e.time))
       .sort((a, b) => a.time - b.time);
 
     if (events.length === 0) {
-      return [{ status: 'offline', percent: 100, tooltip: 'No activity recorded' }];
+      return [];
     }
 
     // Find the most recent event at or before periodStart to know the initial status
@@ -598,7 +642,7 @@ export class StatisticsComponent implements OnInit, AfterViewInit {
       })
       .filter(s => s.percent > 0.05);
 
-    return result.length > 0 ? result : [{ status: 'offline', percent: 100, tooltip: 'No data' }];
+    return result;
   }
 
   getTimeline(statId: number): { status: string, percent: number, tooltip: string }[] {

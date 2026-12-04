@@ -195,9 +195,11 @@ def detect_os_details(ip_address: str, timeout: float = 0.8):
     if not ip_address:
         return {'os_type': 'unknown', 'confidence': 0, 'signals': [], 'ttl': None}
 
-    ports = [22, 80, 135, 139, 443, 445, 548, 631, 3389, 5985, 5986, 8080, 8443]
+    ports = [22, 80, 135, 139, 443, 445, 548, 631, 3283, 3389, 5985, 5986, 8080, 8443]
     scores = {'windows': 0, 'linux': 0, 'macos': 0}
     scored_signals = []
+    strong_windows = False
+    ttl_windows = False
 
     try:
         open_ports = _probe_ports(ip_address, ports, timeout)
@@ -210,18 +212,20 @@ def detect_os_details(ip_address: str, timeout: float = 0.8):
 
     # Windows-specific services
     if open_ports.get(3389):
-        add('windows', 6, 'RDP port 3389 is open')
+        # xrdp also uses 3389 on Linux, so this is supporting evidence only.
+        add('windows', 3, 'RDP port 3389 is open')
     if open_ports.get(5985) or open_ports.get(5986):
-        add('windows', 6, 'WinRM is open')
+        strong_windows = True
+        add('windows', 7, 'WinRM is open')
     smb_ports = {445, 135, 139}
     if open_ports.get(445):
-        add('windows', 2, 'SMB port 445 is open')
+        add('windows', 1, 'SMB port 445 is open')
     if open_ports.get(135):
         add('windows', 1, 'RPC port 135 is open')
     if open_ports.get(139):
         add('windows', 1, 'NetBIOS port 139 is open')
     if sum(1 for port in smb_ports if open_ports.get(port)) >= 2:
-        add('windows', 2, 'Windows SMB/RPC port stack')
+        add('windows', 1, 'Windows SMB/RPC port stack')
 
     # Unix / macOS services
     if open_ports.get(22):
@@ -230,7 +234,9 @@ def detect_os_details(ip_address: str, timeout: float = 0.8):
         add('linux', 1, 'CUPS/IPP port 631 is open')
         add('macos', 1, 'CUPS/IPP port 631 is open')
     if open_ports.get(548):
-        add('macos', 6, 'Apple AFP port 548 is open')
+        add('macos', 9, 'Apple AFP port 548 is open')
+    if open_ports.get(3283):
+        add('macos', 8, 'Apple Remote Desktop port 3283 is open')
 
     # SSH banner is much more reliable than ports alone.
     if open_ports.get(22):
@@ -238,14 +244,15 @@ def detect_os_details(ip_address: str, timeout: float = 0.8):
         if banner:
             lower_banner = banner.lower()
             if 'windows' in lower_banner:
+                strong_windows = True
                 add('windows', 9, f'SSH banner: {banner[:80]}')
             elif any(token in lower_banner for token in (
                 'ubuntu', 'debian', 'fedora', 'centos', 'red hat', 'rhel',
                 'alpine', 'arch', 'linux', 'freebsd', 'openbsd', 'netbsd'
             )):
-                add('linux', 7, f'SSH banner: {banner[:80]}')
+                add('linux', 8, f'SSH banner: {banner[:80]}')
             elif any(token in lower_banner for token in ('darwin', 'macos', 'apple')):
-                add('macos', 7, f'SSH banner: {banner[:80]}')
+                add('macos', 9, f'SSH banner: {banner[:80]}')
             elif 'openssh' in lower_banner:
                 add('linux', 1, f'SSH banner: {banner[:80]}')
 
@@ -258,19 +265,26 @@ def detect_os_details(ip_address: str, timeout: float = 0.8):
             continue
         lower_server = server.lower()
         if 'microsoft-iis' in lower_server or 'win64' in lower_server:
-            add('windows', 6, f'HTTP Server: {server[:80]}')
+            strong_windows = True
+            add('windows', 7, f'HTTP Server: {server[:80]}')
         elif 'ubuntu' in lower_server or 'debian' in lower_server:
-            add('linux', 4, f'HTTP Server: {server[:80]}')
+            add('linux', 5, f'HTTP Server: {server[:80]}')
         elif 'darwin' in lower_server or 'macos' in lower_server:
-            add('macos', 4, f'HTTP Server: {server[:80]}')
+            add('macos', 6, f'HTTP Server: {server[:80]}')
 
     # TTL heuristic: initial TTL is 64/128/255, routers decrement it.
     ttl = _ping_ttl(ip_address, timeout)
     if ttl is not None:
         if ttl <= 64:
-            add('linux', 2, f'Ping TTL {ttl} (Unix-like)')
+            # TTL 64 is a very strong Linux/Unix signal. RDP/SMB alone must not
+            # outvote it because xrdp and Samba are common on Linux.
+            add('linux', 6, f'Ping TTL {ttl} (Unix-like)')
+            scores['windows'] -= 4
         elif ttl <= 128:
-            add('windows', 2, f'Ping TTL {ttl} (Windows-like)')
+            ttl_windows = True
+            add('windows', 6, f'Ping TTL {ttl} (Windows-like)')
+            scores['linux'] -= 4
+            scores['macos'] -= 4
         else:
             scored_signals.append((0, f'Ping TTL {ttl} (network device or unusual stack)'))
 
@@ -284,10 +298,15 @@ def detect_os_details(ip_address: str, timeout: float = 0.8):
     ]
     signals = list(dict.fromkeys(signals))
 
+    # If the only Windows evidence is RDP/SMB and there is no Windows-like TTL
+    # or a Windows-specific banner/service, prefer "unknown" over a wrong guess.
+    if top_os == 'windows' and not strong_windows and not ttl_windows:
+        return {'os_type': 'unknown', 'confidence': 0, 'signals': signals, 'ttl': ttl}
+
     if top_score < 2 or top_score == second_score:
         return {'os_type': 'unknown', 'confidence': 0, 'signals': signals, 'ttl': ttl}
 
-    confidence = min(99, 40 + top_score * 6 + (top_score - second_score) * 10)
+    confidence = min(95, 25 + top_score * 4 + (top_score - second_score) * 6)
     return {
         'os_type': top_os,
         'confidence': confidence,

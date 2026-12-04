@@ -2,29 +2,29 @@
 
 /* ===== CSS VARIJABLE - TEMA ===== */
 :root {
-  --bg-page: #f0f4f8;
+  --bg-page: #e8eef6;
   --bg-card: #ffffff;
-  --bg-card-hover: #f8fafc;
+  --bg-card-hover: #f7f9fc;
   --bg-input: #ffffff;
-  --bg-sidebar: #ffffff;
-  --bg-nav: rgba(255,255,255,0.95);
-  --bg-nav-border: #e2e8f0;
-  --bg-overlay: rgba(0,0,0,0.5);
-  --bg-badge: #f1f5f9;
-  --bg-row-hover: #f8fafc;
-  --bg-footer: #f8fafc;
-  --bg-code: #f1f5f9;
+  --bg-sidebar: #0f1b2d;
+  --bg-nav: rgba(255,255,255,0.92);
+  --bg-nav-border: #d8e1ec;
+  --bg-overlay: rgba(15,23,42,0.5);
+  --bg-badge: #eef3f9;
+  --bg-row-hover: #f2f6fb;
+  --bg-footer: #f6f8fc;
+  --bg-code: #eef2f7;
 
-  --text-primary: #1e293b;
-  --text-secondary: #475569;
-  --text-muted: #94a3b8;
-  --text-label: #334155;
-  --text-heading: #1e293b;
+  --text-primary: #162033;
+  --text-secondary: #506078;
+  --text-muted: #8190a4;
+  --text-label: #344258;
+  --text-heading: #101b2d;
 
-  --border: #e2e8f0;
+  --border: #d8e1ec;
   --border-focus: #0066cc;
-  --shadow: 0 1px 4px rgba(0,0,0,0.06);
-  --shadow-lg: 0 8px 32px rgba(0,0,0,0.10);
+  --shadow: 0 2px 8px rgba(15,23,42,0.05);
+  --shadow-lg: 0 18px 45px rgba(15,23,42,0.14);
 
   --accent: #0066cc;
   --accent-hover: #0052a3;
@@ -34,15 +34,20 @@
   --warning: #f59e0b;
   --info: #3b82f6;
 
-  --chip-bg: #f1f5f9;
-  --chip-text: #475569;
+  --chip-bg: #eef3f9;
+  --chip-text: #506078;
   --status-online: #22c55e;
   --status-offline: #ef4444;
   --status-unknown: #94a3b8;
 
-  --loader-track: #e2e8f0;
-  --scrollbar-thumb: #cbd5e1;
+  --loader-track: #dbe4ef;
+  --scrollbar-thumb: #c1cddd;
   --scrollbar-thumb-hover: #94a3b8;
+
+  --sidebar-text: #cbd5e1;
+  --sidebar-text-muted: #7f8fa6;
+  --sidebar-hover: rgba(255,255,255,0.07);
+  --sidebar-border: rgba(255,255,255,0.08);
 }
 
 html.dark {
@@ -79,6 +84,12 @@ html.dark {
   --loader-track: #334155;
   --scrollbar-thumb: #475569;
   --scrollbar-thumb-hover: #64748b;
+
+  --bg-sidebar: #0b1220;
+  --sidebar-text: #cbd5e1;
+  --sidebar-text-muted: #64748b;
+  --sidebar-hover: rgba(255,255,255,0.06);
+  --sidebar-border: rgba(255,255,255,0.07);
 }
 
 /* ===== RESET ===== */
@@ -211,8 +222,9 @@ html.dark .modal-footer { background: var(--bg-page) !important; }
 
 /* sidebar */
 html.dark .admin-sidebar { background: var(--bg-sidebar) !important; border-color: var(--border) !important; }
-html.dark .sidebar-link { color: var(--text-secondary) !important; }
-html.dark .sidebar-link.active, html.dark .sidebar-link:hover { background: var(--bg-row-hover) !important; color: var(--accent) !important; }
+html.dark .sidebar-link { color: var(--sidebar-text) !important; }
+html.dark .sidebar-link.active { background: var(--accent) !important; color: #ffffff !important; }
+html.dark .sidebar-link:hover:not(.active) { background: var(--sidebar-hover) !important; color: #ffffff !important; }
 
 /* Chips / badges */
 html.dark .computer-chip,
