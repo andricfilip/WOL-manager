@@ -32,6 +32,10 @@ Flask + PostgreSQL + Socket.IO + Nginx + Docker
 > [`DEPLOY_UPGRADE.md`](DEPLOY_UPGRADE.md). Stari compose fajlovi su legacy.
 > HTTPS je opcion: bez sertifikata radi običan HTTP, a sa `ssl/cert.pem` i
 > `ssl/key.pem` automatski se uključuje HTTPS.
+>
+> **Deploy sa privatnog registry-ja:** [`docker-compose.registry.yml`](docker-compose.registry.yml)
+> i [`DEPLOY_REGISTRY.md`](DEPLOY_REGISTRY.md). Slike se prave i pushuju sa
+> `./scripts/build-and-push.sh`.
 
 ### Production Deployment
 ```bash

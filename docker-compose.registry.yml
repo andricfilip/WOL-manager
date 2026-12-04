@@ -1,0 +1,110 @@
+# ============================================================
+#  WoL Manager - deployment from private registry
+# ============================================================
+#  Images come from registry.softeng.pmf.kg.ac.rs, nothing is built
+#  on the server. This is the file to use for production deployment.
+#
+#  Quick start on the server:
+#    1. cp .env.example .env
+#    2. edit .env (REGISTRY, IMAGE_TAG, secrets, volume, ports)
+#    3. docker login registry.softeng.pmf.kg.ac.rs
+#    4. docker compose -f docker-compose.registry.yml pull
+#    5. docker compose -f docker-compose.registry.yml up -d
+#
+#  Update to a new version:
+#    - build/push a new image tag from the development machine
+#    - set IMAGE_TAG=<new-tag> in .env
+#    - docker compose -f docker-compose.registry.yml pull
+#    - docker compose -f docker-compose.registry.yml up -d
+#
+#  The PostgreSQL volume is external and must already exist. Keep
+#  POSTGRES_VOLUME_NAME, POSTGRES_PASSWORD and ENCRYPTION_KEY from the
+#  previous installation to preserve all data.
+# ============================================================
+
+services:
+  postgres:
+    # Mirror from the private registry. Fallback:
+    #   POSTGRES_IMAGE=postgres:15-alpine
+    image: ${POSTGRES_IMAGE:-registry.softeng.pmf.kg.ac.rs/wol-manager-postgres:15-alpine}
+    container_name: wol_db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-wol_db}
+      POSTGRES_USER: ${POSTGRES_USER:-wol_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-wol_user} -d ${POSTGRES_DB:-wol_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - wol-network
+
+  backend:
+    image: ${REGISTRY:-registry.softeng.pmf.kg.ac.rs}/wol-manager-api:${IMAGE_TAG:-latest}
+    container_name: wol_backend
+    # Host networking is required for Wake-on-LAN UDP broadcast.
+    network_mode: host
+    privileged: true
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    environment:
+      - FLASK_ENV=production
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY in .env}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
+      - "DATABASE_URL=postgresql://${POSTGRES_USER:-wol_user}:${POSTGRES_PASSWORD}@localhost:${DB_PORT:-5432}/${POSTGRES_DB:-wol_db}"
+      - "SESSION_COOKIE_SECURE=${SESSION_COOKIE_SECURE:-false}"
+      - "SESSION_COOKIE_HTTPONLY=true"
+      - "SESSION_COOKIE_SAMESITE=Lax"
+      - "SESSION_LIFETIME_DAYS=${SESSION_LIFETIME_DAYS:-30}"
+      - "COMPANY_NAME=${COMPANY_NAME:-WoL Manager}"
+      - "APP_NAME=${APP_NAME:-WoL Manager}"
+      - "APP_DESCRIPTION=${APP_DESCRIPTION:-Wake-on-LAN Manager}"
+      - "LOGO_URL=${LOGO_URL:-}"
+      - "PRIMARY_COLOR=${PRIMARY_COLOR:-#0066cc}"
+      - "FOOTER_TEXT=${FOOTER_TEXT:-}"
+      - "PORT=5000"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  angular-frontend:
+    image: ${REGISTRY:-registry.softeng.pmf.kg.ac.rs}/wol-manager-frontend:${IMAGE_TAG:-latest}
+    container_name: wol_angular_frontend
+    ports:
+      - "${HTTP_PORT:-13223}:80"
+      - "${HTTPS_PORT:-8443}:443"
+    extra_hosts:
+      - "backend:host-gateway"
+    volumes:
+      - ./ssl:/etc/nginx/ssl:ro
+    environment:
+      - HTTPS_PORT=${HTTPS_PORT:-8443}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - wol-network
+
+networks:
+  wol-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    external: true
+    name: ${POSTGRES_VOLUME_NAME:-wol-manager_postgres_data}
