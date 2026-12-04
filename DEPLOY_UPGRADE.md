@@ -392,7 +392,189 @@ jer browser vidi HTTPS, bez obzira što nginx do backend-a ide HTTP-om.
 
 ---
 
-## 6. Provera posle deploy-a
+## 6. Promena vrednosti u `.env` bez gubljenja podataka
+
+Podaci (korisnici, računari, grupe, istorija, SSH podešavanja) žive u
+PostgreSQL volume-u. Menjanje `.env` samo po sebi ne briše bazu.
+
+**Pre svake promene napravi backup:**
+
+```bash
+docker exec -t wol_db \
+  pg_dump -U wol_user -d wol_db -Fc \
+  > "backups/wol_before_change_$(date +%F_%H-%M).dump"
+```
+
+Posle promene `.env` koristi:
+
+```bash
+docker compose up -d --force-recreate backend angular-frontend
+```
+
+Nikada ne koristi `docker compose down -v`.
+
+### 6.1. Šta možeš bezbedno da promeniš
+
+| Vrednost | Efekat |
+|---|---|
+| `SECRET_KEY` | Svi korisnici se odjavljuju. Podaci ostaju. |
+| `SESSION_LIFETIME_DAYS` | Menja trajanje prijave. Podaci ostaju. |
+| `HTTP_PORT`, `HTTPS_PORT`, `DB_PORT` | Menja portove. Podaci ostaju. |
+| `SESSION_COOKIE_SECURE` | Mora biti `false` za HTTP, `true` za HTTPS. |
+| `COMPANY_NAME`, `APP_NAME`, `APP_DESCRIPTION`, `LOGO_URL`, `PRIMARY_COLOR`, `FOOTER_TEXT` | Branding; podaci ostaju. |
+| `POSTGRES_PASSWORD` | Može, ali se lozinka mora promeniti i u samoj bazi. |
+| `ENCRYPTION_KEY` | Može, ali samo kroz rekey skriptu ispod. |
+| `POSTGRES_VOLUME_NAME` | Menja koji volume se koristi. Ovde pazi da ne pokažeš na prazan volume. |
+| `POSTGRES_DB`, `POSTGRES_USER` | Ne menjati na postojećoj bazi bez posebne DB migracije. |
+
+### 6.2. Promena `SECRET_KEY`
+
+```bash
+python3 -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Novu vrednost upiši u `.env` kao `SECRET_KEY=...`, pa:
+
+```bash
+docker compose up -d --force-recreate backend
+```
+
+Korisnici će morati ponovo da se prijave. Računari, nalozi i istorija ostaju.
+
+### 6.3. Promena `POSTGRES_PASSWORD`
+
+Prvo promeni lozinku u bazi, pa onda u `.env`:
+
+```bash
+docker exec -it wol_db \
+  psql -U wol_user -d wol_db \
+  -c "ALTER USER wol_user WITH PASSWORD 'NOVA_LOZINKA';"
+```
+
+Zatim u `.env`:
+
+```dotenv
+POSTGRES_PASSWORD=NOVA_LOZINKA
+```
+
+i restart:
+
+```bash
+docker compose up -d --force-recreate backend
+```
+
+Ako lozinka sadrži `@`, `:`, `/` ili `#`, izbegni ih ili ih URL-encode-uj,
+jer se lozinka ugrađuje u `DATABASE_URL`.
+
+### 6.4. Promena `ENCRYPTION_KEY` bez gubljenja SSH lozinki
+
+Obična promena `ENCRYPTION_KEY` učiniće postojeće SSH lozinke nedekriptivnim.
+Za bezbednu rotaciju koristi skriptu `backend/rekey_encryption.py`.
+
+**1. Backup baze:**
+
+```bash
+docker exec -t wol_db \
+  pg_dump -U wol_user -d wol_db -Fc \
+  > "backups/wol_before_rekey_$(date +%F_%H-%M).dump"
+```
+
+**2. Sačuvaj staru i generiši novu šifru:**
+
+```bash
+OLD_KEY=$(grep '^ENCRYPTION_KEY=' .env | cut -d= -f2-)
+NEW_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+
+echo "OLD: $OLD_KEY"
+echo "NEW: $NEW_KEY"
+```
+
+**3. Pokreni rekey unutar backend kontejnera:**
+
+Ako backend trenutno nije pokrenut, prvo ga podigni sa **starim** ključem
+(`docker compose up -d backend`), pa onda pokreni skriptu.
+
+```bash
+docker exec -it \
+  -e OLD_ENCRYPTION_KEY="$OLD_KEY" \
+  -e NEW_ENCRYPTION_KEY="$NEW_KEY" \
+  wol_backend python rekey_encryption.py
+```
+
+Skripta prvo proverava da sve stare lozinke mogu da se dekriptuju. Ako nešto
+ne može, **ne menja ništa**. Ako je sve u redu, traži da otkucaš `YES`.
+
+**4. Odmah posle uspešnog rekey-a upiši novu šifru u `.env`:**
+
+```dotenv
+ENCRYPTION_KEY=<NEW_KEY>
+```
+
+**5. Restartuj backend:**
+
+```bash
+docker compose up -d --force-recreate backend
+```
+
+**6. Proveri SSH shutdown na jednom računaru.** Ako radi, sve SSH lozinke su
+uspešno prebačene na novi ključ.
+
+> `ENCRYPTION_SALT` mora ostati isti. Ako se promeni i salt, stare lozinke se
+> više ne mogu dekriptovati.
+
+### 6.5. Promena `POSTGRES_VOLUME_NAME`
+
+Ova vrednost određuje **odakle** se čitaju podaci.
+
+- Da zadržiš postojeće podatke: upiši tačno ime starog volume-a.
+- Da pređeš na novi volume: prvo napravi novi volume, restore-uj dump, pa tek
+  onda promeni ime u `.env`.
+- Ako upišeš pogrešno ime, dobićeš praznu bazu — podaci nisu izgubljeni, samo
+  aplikacija gleda drugi volume.
+
+Provera:
+
+```bash
+docker volume ls
+docker inspect wol_db --format '{{json .Mounts}}'
+```
+
+### 6.6. Promena portova
+
+U `.env` promeni, na primer:
+
+```dotenv
+HTTP_PORT=8080
+HTTPS_PORT=8443
+```
+
+pa:
+
+```bash
+docker compose up -d --force-recreate angular-frontend backend
+```
+
+Ako menjaš `DB_PORT`, backend ga takođe koristi kroz `DATABASE_URL`; proveri
+da novi port nije zauzet.
+
+### 6.7. Promena HTTPS-a
+
+Detalji su u sekciji 5. Ukratko:
+
+- bez sertifikata: `SESSION_COOKIE_SECURE=false`
+- sa sertifikatima: `SESSION_COOKIE_SECURE=true`
+- posle promene: `docker compose up -d --force-recreate backend angular-frontend`
+
+### 6.8. Provera posle svake promene
+
+- [ ] login radi
+- [ ] korisnici su tu
+- [ ] računari i grupe su tu
+- [ ] istorija je tu
+- [ ] SSH shutdown radi
+- [ ] ako je HTTPS uključen, `https://` radi
+
+## 7. Provera posle deploy-a
 
 Proveri redom:
 
@@ -416,7 +598,7 @@ docker inspect wol_db --format '{{json .Mounts}}'
 
 ---
 
-## 7. Rollback
+## 8. Rollback
 
 Ako nova verzija ne radi:
 
@@ -436,7 +618,7 @@ Ako si koristio novi volume i restore, stari volume je ostao netaknut. Možeš d
 
 ---
 
-## 8. Česti problemi
+## 9. Česti problemi
 
 ### `password authentication failed for user "wol_user"`
 
@@ -505,7 +687,7 @@ docker compose logs postgres
 
 ---
 
-## 9. Git higijena (preporučeno)
+## 10. Git higijena (preporučeno)
 
 Novi `.gitignore` sprečava da se ubuduće commit-uju tajne. U ovom radnom stablu je već urađen i `git rm --cached` za:
 
@@ -532,7 +714,7 @@ Ne radi ovo na glavnoj grani bez backup-a.
 
 ---
 
-## 10. Kratak checklist
+## 11. Kratak checklist
 
 ```text
 [ ] docker ps -a i docker volume ls — pronađena stara baza
