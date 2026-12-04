@@ -1,10 +1,15 @@
-# Secrets
+# Secrets / local environment
 .env
 .env.*
 !.env.example
 *.pem
 *.key
 *.crt
+
+# TLS files in the runtime directory (keep documentation)
+ssl/*
+!ssl/.gitkeep
+!ssl/README.md
 frontend/ssl/*
 !frontend/ssl/.gitkeep
 
@@ -21,23 +26,15 @@ instance/
 *.sqlite
 *.sqlite3
 *.log
+backups/
 
 # Node / Angular
 node_modules/
 angular-frontend/dist/
 angular-frontend/.angular/
 
-# Personal docs
-*.md
-!/README.md
-
 # IDE / OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
-
-# Personal scripts
-*.ps1
-update_deploy.sh
-dist/

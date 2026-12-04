@@ -31,8 +31,14 @@ def login():
         user = User.query.filter_by(username=username).first()
         
         if user and user.check_password(password):
-            session.permanent = True
+            # Persistent session + optional Flask-Login remember cookie.
+            # The Angular login endpoint uses the same flags (keep them in sync).
+            session.permanent = remember
+            session['wol_keep_signed_in'] = remember
             login_user(user, remember=remember)
+            if not remember:
+                # Remove a remember cookie left over from an earlier login.
+                session['_remember'] = 'clear'
             AuditLog.log_action(
                 action='login_success',
                 user=user,

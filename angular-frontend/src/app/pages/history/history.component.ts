@@ -284,7 +284,17 @@ import { DatePickerComponent } from '../../components/datepicker/datepicker.comp
       }
       .history-page { padding: 16px; }
       .filters-bar { padding: 12px; }
-      .tab { font-size: 0.78rem; padding: 6px 10px; flex: 1; min-width: 0; text-align: center; }
+      .tab {
+        font-size: 0.74rem;
+        padding: 7px 6px;
+        flex: 1;
+        min-width: 0;
+        text-align: center;
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+        line-height: 1.2;
+      }
       .filter-controls { gap: 8px; }
       .filter-controls > * { flex: 1 1 100%; min-width: 0; }
       .filter-input { flex: 1 1 100%; }

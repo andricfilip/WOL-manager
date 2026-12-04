@@ -1,0 +1,121 @@
+# LEGACY: use ../docker-compose.yml for new deployments.
+# Kept only for backward compatibility.
+#
+# Production Docker Compose - SECURE (bez zavisnosti od .env fajla)
+# ⚠️ PRE POKRETANJA:
+#    1. Izmeni sve vrednosti označene sa "PROMENI_OVO"
+#    2. Generiši ključeve komandama ispod
+#    3. Koristi: docker compose -f docker-compose.prod.yml up -d --build
+#
+# Generisanje ključeva:
+#   SECRET_KEY: python3 -c "import secrets; print(secrets.token_hex(32))"
+#   ENCRYPTION_KEY: python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+#   SERVER_IP: hostname -I (uzmi prvu IP adresu)
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: computerrunner_db
+    environment:
+      # Hardkodovane vrednosti - promeni ako treba
+      POSTGRES_DB: wol_db
+      POSTGRES_USER: wol_user
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wol_user -d wol_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - wol-network
+
+  # Backend Flask application
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: computerrunner_backend
+    privileged: true    # Potrebno za WoL broadcast
+    network_mode: host  # OBAVEZNO za WoL - broadcast mora ici kroz fizicki interfejs
+    environment:
+      - FLASK_ENV=production
+      # Production SECRET_KEY
+      - "SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY in .env}"
+      # Production ENCRYPTION_KEY
+      - "ENCRYPTION_KEY=${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}"
+      # Database connection (passwordi moraju odgovarati postgres servisu)
+      - "DATABASE_URL=postgresql://wol_user:${POSTGRES_PASSWORD}@localhost:5432/wol_db"
+      # Security settings (Secure=false jer koristiš HTTP, ne HTTPS)
+      - SESSION_COOKIE_SECURE=false
+      - SESSION_COOKIE_HTTPONLY=true
+      - SESSION_COOKIE_SAMESITE=Lax
+      # Branding configuration - PROMENI_OVO prema potrebama
+      - COMPANY_NAME=WoL Manager  # Ime kompanije koje se pokazuje u navbar-u
+      - APP_NAME=WoL Manager  # Naziv aplikacije
+      - APP_DESCRIPTION=Wake-on-LAN Manager  # Kratak opis aplikacije
+      - LOGO_URL=  # Logo putanja (stavi imi_logo.png u frontend/images/)
+      - PRIMARY_COLOR=#0066cc  # (Optional) Primarna boja aplikacije (hex format)
+      - FOOTER_TEXT=  # (Optional) Custom tekst u footeru, ostavi prazno za default
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Nginx frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: computerrunner_frontend
+    extra_hosts:
+      - "backend:host-gateway"  # Resolve 'backend' na host masinu (gde backend sa host networkingom slusa)
+    ports:
+      - "13223:80"  # HTTP port (custom)
+      - "8443:443"  # HTTPS port (custom)
+    restart: unless-stopped
+    depends_on:
+      - backend
+    volumes:
+      # SSL certifikati (read-only)
+      - ./frontend/ssl:/etc/nginx/ssl:ro
+      - ./frontend/nginx.conf:/etc/nginx/nginx.conf.template:ro
+      # NAPOMENA: images/ folder je BUILDOVAN u Docker image (ne mountovan)
+      # Logo se kopira tokom docker build-a, ne može se menjati spolja
+    networks:
+      - wol-network
+
+  # Angular Frontend (modern SPA)
+  angular-frontend:
+    build:
+      context: ./angular-frontend
+      dockerfile: Dockerfile
+    container_name: computerrunner_angular
+    extra_hosts:
+      - "backend:host-gateway"
+    ports:
+      - "4200:80"  # Angular frontend port
+    restart: unless-stopped
+    depends_on:
+      - backend
+    networks:
+      - wol-network
+
+networks:
+  wol-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local

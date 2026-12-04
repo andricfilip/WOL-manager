@@ -35,7 +35,7 @@ import { ComputerGroup, GroupFormData, Computer } from '../../../models/computer
             </div>
             <p *ngIf="g.description" class="group-desc">{{ g.description }}</p>
             <div class="group-meta">
-              <span class="meta-item"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg> {{ g.computers?.length || 0 }} computers</span>
+              <span class="meta-item"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg> {{ g.computers.length || 0 }} computers</span>
               <span class="meta-item" *ngIf="g.allow_wake"><svg class="icon" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4.09 12.97H11L9 22 19.91 10H13z"/></svg> Wake</span>
               <span class="meta-item" *ngIf="g.allow_shutdown"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg> Shutdown</span>
             </div>

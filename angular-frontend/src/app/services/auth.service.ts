@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { BehaviorSubject, Observable, tap, map, catchError, of } from 'rxjs';
+import { BehaviorSubject, Observable, tap, map, catchError, of, finalize } from 'rxjs';
 import { Router } from '@angular/router';
 import { User, LoginRequest, ChangePasswordRequest, UpdateProfileRequest } from '../models/user.model';
 import { ApiResponse } from '../models/api.model';
@@ -63,10 +63,13 @@ export class AuthService {
 
   logout(): Observable<ApiResponse> {
     return this.http.post<ApiResponse>('/api/angular/auth/logout', {}).pipe(
-      tap(() => {
+      // Even if the server session is already gone (401) or the network fails,
+      // the local state must be cleared and the user must land on /login.
+      catchError(() => of({ success: true } as ApiResponse)),
+      finalize(() => {
         this.currentUserSubject.next(null);
         this.isAuthenticatedSubject.next(false);
-        this.router.navigate(['/login']);
+        this.router.navigate(['/login'], { queryParams: { logged_out: 1 } });
       })
     );
   }

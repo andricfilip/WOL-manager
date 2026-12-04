@@ -21,7 +21,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       // loop while still on the login page.
       const isAuthEndpoint = req.url.includes('/api/angular/auth/');
       if (error.status === 401 && !isAuthEndpoint) {
-        router.navigate(['/login']);
+        router.navigate(['/login'], { queryParams: { expired: 1 } });
       }
       return throwError(() => error);
     })

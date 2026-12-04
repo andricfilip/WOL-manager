@@ -8,7 +8,6 @@ class Config:
         'postgresql://wol_user:wol_password@postgres:5432/wol_db'
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SECRET_KEY = os.environ.get('SECRET_KEY') or 'dev-secret-key-change-in-production'
-    REMEMBER_COOKIE_DURATION = timedelta(days=7)  # Extended to 7 days
     WOL_BROADCAST_IP = '255.255.255.255'  # Default broadcast
     WOL_PORT = 9
     
@@ -17,10 +16,19 @@ class Config:
     ENCRYPTION_SALT = os.environ.get('ENCRYPTION_SALT', 'WOL-Manager-Salt-2026')
     
     # Session settings - Enhanced security
+    # Stay signed in for 30 days by default. Override with SESSION_LIFETIME_DAYS.
+    SESSION_LIFETIME_DAYS = int(os.environ.get('SESSION_LIFETIME_DAYS', '30'))
     SESSION_COOKIE_SECURE = os.environ.get('SESSION_COOKIE_SECURE', 'false').lower() == 'true'
     SESSION_COOKIE_HTTPONLY = os.environ.get('SESSION_COOKIE_HTTPONLY', 'true').lower() == 'true'
     SESSION_COOKIE_SAMESITE = os.environ.get('SESSION_COOKIE_SAMESITE', 'Lax')
-    PERMANENT_SESSION_LIFETIME = timedelta(days=7)  # Extended to 7 days
+    SESSION_REFRESH_EACH_REQUEST = True  # Sliding expiration: every request extends the session
+    PERMANENT_SESSION_LIFETIME = timedelta(days=SESSION_LIFETIME_DAYS)
+
+    # "Remember me" cookie (separate from the Flask session cookie)
+    REMEMBER_COOKIE_DURATION = timedelta(days=SESSION_LIFETIME_DAYS)
+    REMEMBER_COOKIE_HTTPONLY = True
+    REMEMBER_COOKIE_SAMESITE = SESSION_COOKIE_SAMESITE
+    REMEMBER_COOKIE_SECURE = SESSION_COOKIE_SECURE
     
     # Rate limiting
     RATELIMIT_ENABLED = True

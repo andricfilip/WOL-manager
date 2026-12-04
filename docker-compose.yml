@@ -1,22 +1,38 @@
-# Usage: docker compose up -d --build   (requires .env, see .env.example)
-# Frontend: http://localhost:13223
-# Backend uses host networking so WoL UDP broadcast reaches the LAN.
+# ============================================================
+#  WoL Manager - canonical Docker Compose deployment
+# ============================================================
+#  Quick start:
+#    1. cp .env.example .env
+#    2. edit .env (secrets, database volume, ports)
+#    3. new install only: docker volume create wol-manager_postgres_data
+#    4. docker compose up -d --build
+#
+#  HTTPS is optional. Put cert.pem and key.pem into ./ssl/ and set
+#  SESSION_COOKIE_SECURE=true in .env. Without certificates the
+#  frontend automatically stays on plain HTTP.
+#
+#  Upgrade an existing installation WITHOUT losing data:
+#    see DEPLOY_UPGRADE.md (especially POSTGRES_VOLUME_NAME and
+#    ENCRYPTION_KEY - they must point to/reuse the old values).
+# ============================================================
 
 services:
   postgres:
     image: postgres:15-alpine
     container_name: wol_db
     environment:
-      POSTGRES_DB: wol_db
-      POSTGRES_USER: wol_user
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-wol_db}
+      POSTGRES_USER: ${POSTGRES_USER:-wol_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # Exposed only on localhost. The backend uses host networking and
+    # connects through 127.0.0.1.
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U wol_user -d wol_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-wol_user} -d ${POSTGRES_DB:-wol_db}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -29,6 +45,7 @@ services:
       dockerfile: Dockerfile
     image: wol-manager-backend:latest
     container_name: wol_backend
+    # Host networking is required for Wake-on-LAN UDP broadcast.
     network_mode: host
     privileged: true
     cap_add:
@@ -36,19 +53,23 @@ services:
       - NET_RAW
     environment:
       - FLASK_ENV=production
-      - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY in .env}
-      - ENCRYPTION_KEY=${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env}
-      - DATABASE_URL=postgresql://wol_user:${POSTGRES_PASSWORD}@localhost:5432/wol_db
-      - SESSION_COOKIE_SECURE=false
-      - SESSION_COOKIE_HTTPONLY=true
-      - SESSION_COOKIE_SAMESITE=Lax
-      - COMPANY_NAME=WoL Manager
-      - APP_NAME=WoL Manager
-      - APP_DESCRIPTION=Wake-on-LAN Manager
-      - LOGO_URL=
-      - PRIMARY_COLOR=#0066cc
-      - FOOTER_TEXT=
-      - PORT=5000
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY in .env}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
+      # localhost because the backend runs on the host network.
+      # Important: POSTGRES_PASSWORD must match the password of the
+      # existing database volume when upgrading.
+      - "DATABASE_URL=postgresql://${POSTGRES_USER:-wol_user}:${POSTGRES_PASSWORD}@localhost:${DB_PORT:-5432}/${POSTGRES_DB:-wol_db}"
+      - "SESSION_COOKIE_SECURE=${SESSION_COOKIE_SECURE:-false}"
+      - "SESSION_COOKIE_HTTPONLY=true"
+      - "SESSION_COOKIE_SAMESITE=Lax"
+      - "SESSION_LIFETIME_DAYS=${SESSION_LIFETIME_DAYS:-30}"
+      - "COMPANY_NAME=${COMPANY_NAME:-WoL Manager}"
+      - "APP_NAME=${APP_NAME:-WoL Manager}"
+      - "APP_DESCRIPTION=${APP_DESCRIPTION:-Wake-on-LAN Manager}"
+      - "LOGO_URL=${LOGO_URL:-}"
+      - "PRIMARY_COLOR=${PRIMARY_COLOR:-#0066cc}"
+      - "FOOTER_TEXT=${FOOTER_TEXT:-}"
+      - "PORT=5000"
     restart: unless-stopped
     depends_on:
       postgres:
@@ -69,9 +90,18 @@ services:
     image: wol-manager-frontend:latest
     container_name: wol_angular_frontend
     ports:
-      - "13223:80"
+      - "${HTTP_PORT:-13223}:80"
+      - "${HTTPS_PORT:-8443}:443"
+    # Resolves the "backend" hostname to the Docker host, where the
+    # backend listens because it uses network_mode: host.
     extra_hosts:
       - "backend:host-gateway"
+    volumes:
+      # Optional: mount ./ssl with cert.pem and key.pem. The container
+      # detects the files at startup and enables HTTPS automatically.
+      - ./ssl:/etc/nginx/ssl:ro
+    environment:
+      - HTTPS_PORT=${HTTPS_PORT:-8443}
     restart: unless-stopped
     depends_on:
       backend:
@@ -85,4 +115,11 @@ networks:
 
 volumes:
   postgres_data:
-    driver: local
+    # External volume: it must exist before `docker compose up`.
+    # This also protects the database from `docker compose down -v`.
+    #
+    # Existing installation: point this to the old volume.
+    # New installation: create it once with:
+    #   docker volume create wol-manager_postgres_data
+    external: true
+    name: ${POSTGRES_VOLUME_NAME:-wol-manager_postgres_data}

@@ -2,6 +2,9 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+# Show entrypoint/migration logs immediately in `docker compose logs`.
+ENV PYTHONUNBUFFERED=1
+
 # Install system dependencies (including ping and iputils)
 RUN apt-get update && apt-get install -y \
     gcc \

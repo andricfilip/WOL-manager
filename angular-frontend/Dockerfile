@@ -9,16 +9,23 @@ RUN npx ng build --configuration=production
 # Stage 2: Serve with nginx
 FROM nginx:alpine
 
-# Build arg selects backend target:
-#   - docker-compose.angular.yml (Linux prod): host.docker.internal  (network_mode: host)
-#   - docker-compose.local.yml   (Windows dev): wol_backend_local     (bridge network)
-ARG BACKEND_HOST=host.docker.internal
+# envsubst is needed for the nginx templates.
+RUN apk add --no-cache gettext
 
-# Process nginx template - only substitute ${BACKEND_HOST}, leave nginx $vars untouched
-COPY nginx.conf.template /tmp/nginx.conf.template
-RUN envsubst '${BACKEND_HOST}' < /tmp/nginx.conf.template > /etc/nginx/conf.d/default.conf
+# Build arg selects backend target:
+#   - docker-compose.yml (Linux prod): backend (host-gateway)
+#   - docker-compose.local.yml (Windows dev): backend (Docker DNS)
+ARG BACKEND_HOST=host.docker.internal
+ENV BACKEND_HOST=${BACKEND_HOST}
+
+# The entrypoint picks HTTP or HTTPS automatically at container start,
+# depending on whether /etc/nginx/ssl/cert.pem and key.pem exist.
+COPY nginx.conf.template /etc/nginx/wol-templates/http.conf.template
+COPY nginx.https.conf.template /etc/nginx/wol-templates/https.conf.template
+COPY docker-entrypoint.sh /docker-entrypoint.d/40-wol-config.sh
+RUN chmod +x /docker-entrypoint.d/40-wol-config.sh
 
 COPY --from=build /app/dist/angular-frontend/browser /usr/share/nginx/html
-EXPOSE 80
+EXPOSE 80 443
 CMD ["nginx", "-g", "daemon off;"]
 

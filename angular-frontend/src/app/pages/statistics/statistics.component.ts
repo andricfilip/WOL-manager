@@ -129,11 +129,11 @@ Chart.register(...registerables);
               </div>
               <div class="stat-metrics">
                 <div class="metric">
-                  <span class="metric-value">{{ stat.uptime_pct | number:'1.1-1' }}%</span>
+                  <span class="metric-value">{{ clampPct(stat.uptime_pct) | number:'1.1-1' }}%</span>
                   <span class="metric-label">Uptime</span>
                   <div class="metric-bar">
-                    <div class="metric-fill" [style.width.%]="stat.uptime_pct"
-                         [style.background]="stat.uptime_pct > 70 ? '#10b981' : stat.uptime_pct > 30 ? '#f59e0b' : '#ef4444'">
+                    <div class="metric-fill" [style.width.%]="clampPct(stat.uptime_pct)"
+                         [style.background]="uptimeColor(stat.uptime_pct)">
                     </div>
                   </div>
                 </div>
@@ -153,6 +153,10 @@ Chart.register(...registerables);
               <div class="timeline-wrapper" *ngIf="getTimeline(stat.id).length > 0">
                 <div class="timeline-label-row">
                   <span class="timeline-label-text">Activity Timeline:</span>
+                  <span class="tl-legend">
+                    <span class="tl-dot tl-dot-on"></span>online
+                    <span class="tl-dot tl-dot-off"></span>offline
+                  </span>
                 </div>
                 <div class="timeline-progress-bar">
                   <div *ngFor="let segment of getTimeline(stat.id)"
@@ -397,6 +401,10 @@ Chart.register(...registerables);
     .timeline-wrapper { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
     .timeline-label-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
     .timeline-label-text { font-size: 0.76rem; color: var(--text-muted); font-weight: 600; }
+    .tl-legend { display: flex; align-items: center; gap: 5px; font-size: 0.68rem; color: var(--text-muted); }
+    .tl-dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-left: 4px; }
+    .tl-dot-on { background: #10b981; }
+    .tl-dot-off { background: #ef4444; }
     .timeline-progress-bar {
       display: flex;
       height: 16px;
@@ -404,10 +412,10 @@ Chart.register(...registerables);
       border-radius: 5px;
       overflow: hidden;
     }
-    .timeline-segment { height: 100%; transition: opacity 0.2s; cursor: pointer; }
-    .timeline-segment.segment-online { background: linear-gradient(to right, #10b981, #059669); }
-    .timeline-segment.segment-offline { background: linear-gradient(to right, #ef4444, #dc2626); }
-    .timeline-segment:hover { opacity: 0.8; }
+    .timeline-segment { height: 100%; flex-shrink: 0; transition: opacity 0.2s; cursor: pointer; min-width: 2px; }
+    .timeline-segment.segment-online { background: #10b981; }
+    .timeline-segment.segment-offline { background: #ef4444; }
+    .timeline-segment:hover { opacity: 0.75; }
 
     /* â”€â”€ Mobile â”€â”€ */
     @media (max-width: 600px) {
@@ -479,6 +487,8 @@ export class StatisticsComponent implements OnInit, AfterViewInit {
 
   getWolPct(stat: StatEntry): number { return Math.round((stat.wol_count / this.maxWol) * 100); }
   getSdPct(stat: StatEntry): number { return Math.round((stat.shutdown_count / this.maxSd) * 100); }
+  clampPct(val: number): number { return Math.min(100, Math.max(0, val || 0)); }
+  uptimeColor(pct: number): string { const v = this.clampPct(pct); return v > 70 ? '#10b981' : v > 30 ? '#f59e0b' : '#ef4444'; }
 
   constructor(private api: ApiService, private notify: NotificationService) {}
 
@@ -518,19 +528,77 @@ export class StatisticsComponent implements OnInit, AfterViewInit {
     if (!stat.timeline || stat.timeline.length === 0) {
       return [{ status: 'offline', percent: 100, tooltip: 'No activity recorded' }];
     }
-    const uptimePercent = stat.uptime_pct || 0;
-    const offlinePercent = 100 - uptimePercent;
-    const totalHours = this.selectedPeriod * 24;
-    const onlineHours = stat.online_hours || 0;
-    const offlineHours = totalHours - onlineHours;
-    const segments: { status: string, percent: number, tooltip: string }[] = [];
-    if (uptimePercent > 0) {
-      segments.push({ status: 'online', percent: uptimePercent, tooltip: `Online: ${onlineHours.toFixed(1)}h (${uptimePercent.toFixed(1)}%)` });
+
+    const totalMs = this.selectedPeriod * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const periodStart = now - totalMs;
+
+    // Parse and sort events, discard duplicates outside window
+    const events = stat.timeline
+      .map(e => ({ time: new Date(e.time).getTime(), status: e.status }))
+      .filter(e => !isNaN(e.time))
+      .sort((a, b) => a.time - b.time);
+
+    if (events.length === 0) {
+      return [{ status: 'offline', percent: 100, tooltip: 'No activity recorded' }];
     }
-    if (offlinePercent > 0) {
-      segments.push({ status: 'offline', percent: offlinePercent, tooltip: `Offline: ${offlineHours.toFixed(1)}h (${offlinePercent.toFixed(1)}%)` });
+
+    // Find the most recent event at or before periodStart to know the initial status
+    let initialStatus = 'offline';
+    let firstIdxInWindow = 0;
+    for (let i = 0; i < events.length; i++) {
+      if (events[i].time <= periodStart) {
+        initialStatus = events[i].status;
+        firstIdxInWindow = i + 1;
+      } else {
+        break;
+      }
     }
-    return segments.length > 0 ? segments : [{ status: 'offline', percent: 100, tooltip: 'No data' }];
+
+    // Build raw segments within the window [periodStart, now]
+    const rawSegs: { start: number, end: number, status: string }[] = [];
+    let cursor = periodStart;
+    let curStatus = initialStatus;
+
+    for (let i = firstIdxInWindow; i < events.length; i++) {
+      const evTime = Math.min(events[i].time, now);
+      if (evTime > cursor) {
+        rawSegs.push({ start: cursor, end: evTime, status: curStatus });
+        cursor = evTime;
+      }
+      curStatus = events[i].status;
+      if (cursor >= now) break;
+    }
+    // Tail segment: from last event to now
+    if (cursor < now) {
+      rawSegs.push({ start: cursor, end: now, status: curStatus });
+    }
+
+    // Merge adjacent same-status segments
+    const merged: { start: number, end: number, status: string }[] = [];
+    for (const seg of rawSegs) {
+      if (merged.length > 0 && merged[merged.length - 1].status === seg.status) {
+        merged[merged.length - 1].end = seg.end;
+      } else {
+        merged.push({ ...seg });
+      }
+    }
+
+    // Convert to percent segments
+    const result = merged
+      .map(seg => {
+        const durationMs = seg.end - seg.start;
+        const percent = (durationMs / totalMs) * 100;
+        const durationH = durationMs / 3600000;
+        return {
+          status: seg.status,
+          percent,
+          tooltip: `${seg.status.charAt(0).toUpperCase() + seg.status.slice(1)}: ${durationH.toFixed(1)}h (${percent.toFixed(1)}%)`
+        };
+      })
+      .filter(s => s.percent > 0.05);
+
+    return result.length > 0 ? result : [{ status: 'offline', percent: 100, tooltip: 'No data' }];
   }
 
   getTimeline(statId: number): { status: string, percent: number, tooltip: string }[] {

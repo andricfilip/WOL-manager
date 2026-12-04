@@ -181,6 +181,16 @@ interface SettingsData {
       .settings-grid { grid-template-columns: 1fr; }
       .setting-row { flex-wrap: wrap; }
     }
+
+    @media (max-width: 480px) {
+      .setting-row { flex-direction: column; align-items: stretch; gap: 10px; }
+      .setting-select, .setting-input, .setting-input.short {
+        width: 100%;
+        min-width: 0;
+      }
+      .save-bar { justify-content: stretch; }
+      .save-bar .btn { width: 100%; }
+    }
   `]
 })
 export class AdminSettingsComponent implements OnInit {

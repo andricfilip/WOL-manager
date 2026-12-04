@@ -54,17 +54,21 @@ import { User } from '../../models/user.model';
             <h2>Edit Profile</h2>
           </div>
           <div class="card-body">
-            <div class="form-group">
-              <label>Username</label>
-              <input type="text" [(ngModel)]="editUsername" placeholder="Username">
-            </div>
-            <div class="form-group">
-              <label>Email</label>
-              <input type="email" [(ngModel)]="editEmail" placeholder="Email">
-            </div>
-            <button class="btn btn-primary" (click)="updateProfile()" [disabled]="savingProfile">
-              {{ savingProfile ? 'Saving...' : 'Save Changes' }}
-            </button>
+            <form (ngSubmit)="updateProfile()" autocomplete="on">
+              <div class="form-group">
+                <label for="profile-username">Username</label>
+                <input type="text" id="profile-username" name="username"
+                       [(ngModel)]="editUsername" autocomplete="username" placeholder="Username">
+              </div>
+              <div class="form-group">
+                <label for="profile-email">Email</label>
+                <input type="email" id="profile-email" name="email"
+                       [(ngModel)]="editEmail" autocomplete="email" placeholder="Email">
+              </div>
+              <button type="submit" class="btn btn-primary" [disabled]="savingProfile">
+                {{ savingProfile ? 'Saving...' : 'Save Changes' }}
+              </button>
+            </form>
           </div>
         </div>
 
@@ -74,21 +78,34 @@ import { User } from '../../models/user.model';
             <h2>Change Password</h2>
           </div>
           <div class="card-body">
-            <div class="form-group">
-              <label>Current Password</label>
-              <input type="password" [(ngModel)]="oldPassword" placeholder="Current password">
-            </div>
-            <div class="form-group">
-              <label>New Password</label>
-              <input type="password" [(ngModel)]="newPassword" placeholder="New password">
-            </div>
-            <div class="form-group">
-              <label>Confirm New Password</label>
-              <input type="password" [(ngModel)]="confirmPassword" placeholder="Confirm new password">
-            </div>
-            <button class="btn btn-warning" (click)="changePassword()" [disabled]="changingPassword">
-              {{ changingPassword ? 'Changing...' : '🔑 Change Password' }}
-            </button>
+            <form (ngSubmit)="changePassword()" autocomplete="on">
+              <!-- Hidden username lets password managers associate the new
+                   password with the correct account and offer to update it. -->
+              <input type="text" name="username" [value]="user.username"
+                     autocomplete="username" hidden readonly>
+
+              <div class="form-group">
+                <label for="current-password">Current Password</label>
+                <input type="password" id="current-password" name="current-password"
+                       [(ngModel)]="oldPassword" autocomplete="current-password"
+                       placeholder="Current password" required>
+              </div>
+              <div class="form-group">
+                <label for="new-password">New Password</label>
+                <input type="password" id="new-password" name="new-password"
+                       [(ngModel)]="newPassword" autocomplete="new-password"
+                       placeholder="New password" minlength="6" required>
+              </div>
+              <div class="form-group">
+                <label for="confirm-password">Confirm New Password</label>
+                <input type="password" id="confirm-password" name="confirm-password"
+                       [(ngModel)]="confirmPassword" autocomplete="new-password"
+                       placeholder="Confirm new password" minlength="6" required>
+              </div>
+              <button type="submit" class="btn btn-warning" [disabled]="changingPassword">
+                {{ changingPassword ? 'Changing...' : '🔑 Change Password' }}
+              </button>
+            </form>
           </div>
         </div>
       </div>

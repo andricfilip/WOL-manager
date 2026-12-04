@@ -28,15 +28,29 @@ Flask + PostgreSQL + Socket.IO + Nginx + Docker
 
 ## 🚀 Brzi Start
 
+> **Novi deployment (preporučeno):** koristi [`docker-compose.yml`](docker-compose.yml) i vodič
+> [`DEPLOY_UPGRADE.md`](DEPLOY_UPGRADE.md). Stari compose fajlovi su legacy.
+> HTTPS je opcion: bez sertifikata radi običan HTTP, a sa `ssl/cert.pem` i
+> `ssl/key.pem` automatski se uključuje HTTPS.
+
 ### Production Deployment
 ```bash
-# Quick start
-docker compose -f docker-compose.prod.yml up -d --build
+# ako već imaš .env, prvo ga sačuvaj:
+cp .env .env.backup 2>/dev/null || true
+
+cp .env.example .env
+nano .env          # popuni tajne i, za upgrade, POSTGRES_VOLUME_NAME + stare ključeve
+
+# samo za potpuno novu instalaciju (za upgrade volume već postoji):
+docker volume create wol-manager_postgres_data
+
+docker compose up -d --build
 ```
 
 **Admin pristup:** `admin` / `admin123` (promeni nakon prve prijave!)
 
-📖 **Deployment:** [DEPLOY.md](DEPLOY.md) | [QUICK_DEPLOY.md](QUICK_DEPLOY.md)  
+📖 **Upgrade postojeće baze:** [DEPLOY_UPGRADE.md](DEPLOY_UPGRADE.md)  
+📖 **Stariji deployment vodiči:** [DEPLOY.md](DEPLOY.md) | [QUICK_DEPLOY.md](QUICK_DEPLOY.md)  
 🎨 **Branding:** [BRANDING_V2.md](BRANDING_V2.md)  
 🔄 **Migrations:** [MIGRATION_v2.md](MIGRATION_v2.md)
 

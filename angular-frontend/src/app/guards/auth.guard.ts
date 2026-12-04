@@ -43,11 +43,9 @@ export const loginGuard: CanActivateFn = () => {
   const authService = inject(AuthService);
   const router = inject(Router);
 
-  if (authService.isAuthenticated) {
-    router.navigate(['/dashboard']);
-    return false;
-  }
-
+  // Always ask the server instead of trusting the cached value. Otherwise an
+  // expired session + cached isAuthenticated=true can bounce forever between
+  // /login (guard redirects to dashboard) and /dashboard (401 → /login).
   return authService.checkAuth().pipe(
     map(isAuth => {
       if (isAuth) {

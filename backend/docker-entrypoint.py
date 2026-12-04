@@ -40,6 +40,11 @@ def create_admin_if_needed():
         from models import User
         
         with app.app_context():
+            # On a completely fresh database the tables do not exist yet.
+            # app.py creates them only when it starts, but this admin check
+            # runs before that, so create them explicitly first.
+            db.create_all()
+
             # Check if admin exists
             existing_admin = User.query.filter_by(username='admin').first()
             if not existing_admin:

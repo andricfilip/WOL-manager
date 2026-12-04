@@ -1,4 +1,4 @@
-﻿from flask import Flask, render_template, request, redirect, url_for, flash, jsonify
+﻿from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, session
 from flask_login import LoginManager, login_required, current_user
 from flask_socketio import SocketIO, emit, join_room, leave_room
 from flask_limiter import Limiter
@@ -767,6 +767,23 @@ def verify_security():
 @login_manager.user_loader
 def load_user(user_id):
     return User.query.get(int(user_id))
+
+@app.before_request
+def keep_session_alive():
+    """Make sure existing logins survive a browser restart.
+
+    Sessions created by older versions did not set ``session.permanent``,
+    so they were discarded when the browser closed. Convert them once, while
+    still respecting an explicit "keep me signed in" choice stored at login.
+    """
+    if not current_user.is_authenticated:
+        return
+
+    if 'wol_keep_signed_in' not in session:
+        session['wol_keep_signed_in'] = True
+
+    if session.get('wol_keep_signed_in'):
+        session.permanent = True
 
 def _get_user_role(user, computer):
     if user.is_admin:
@@ -2233,6 +2250,39 @@ def _serialize_group(group, include_computers=True):
 
 
 # --- Auth ---
+def _angular_login_payload():
+    """Read login fields from JSON or a normal HTML form submission.
+
+    The Angular login form intentionally submits natively (not via XHR) so
+    Chrome/Firefox password managers recognise it and offer to save/fill the
+    credentials. The JSON branch is kept for API clients.
+    """
+    if request.is_json:
+        data = request.get_json(silent=True) or {}
+        return {
+            'username': str(data.get('username', '')).strip(),
+            'password': str(data.get('password', '')),
+            'remember': bool(data.get('remember', False)),
+        }
+
+    return {
+        'username': request.form.get('username', '').strip(),
+        'password': request.form.get('password', ''),
+        'remember': request.form.get('remember') is not None,
+    }
+
+
+def _angular_login_error(message, status_code, error_code):
+    """Return JSON for API clients, or send the browser back to /login."""
+    if request.is_json:
+        response = jsonify({'success': False, 'message': message})
+        response.status_code = status_code
+    else:
+        response = redirect(f'/login?error={error_code}', code=303)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 @app.route('/api/angular/auth/me', methods=['GET'])
 @limiter.exempt
 def angular_auth_me():
@@ -2241,20 +2291,35 @@ def angular_auth_me():
     stays clean (no scary 401 errors just because the user is on the login page).
     """
     if not current_user.is_authenticated:
-        return jsonify({'success': False, 'data': None})
-    return jsonify({'success': True, 'data': _serialize_user(current_user)})
+        response = jsonify({'success': False, 'data': None})
+    else:
+        response = jsonify({'success': True, 'data': _serialize_user(current_user)})
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def _login_rate_limit_response(limit):
+    """Show a friendly login error instead of raw 429 HTML for form posts."""
+    if request.is_json:
+        response = jsonify({'success': False, 'message': 'Too many requests. Please try again later.'})
+        response.status_code = 429
+        return response
+    return redirect('/login?error=rate_limited', code=303)
+
 
 @app.route('/api/angular/auth/login', methods=['POST'])
+@limiter.limit("10 per minute", key_func=get_real_ip, on_breach=_login_rate_limit_response)
 def angular_auth_login():
-    """Login via JSON API"""
+    """Login via JSON API or a normal form POST."""
     from flask_login import login_user
-    data = request.get_json() or {}
-    username = data.get('username', '').strip()
-    password = data.get('password', '')
-    remember = data.get('remember', False)
+
+    payload = _angular_login_payload()
+    username = payload['username']
+    password = payload['password']
+    remember = payload['remember']
 
     if not username or not password:
-        return jsonify({'success': False, 'message': 'Username and password required'}), 400
+        return _angular_login_error('Username and password required', 400, 'required')
 
     user = User.query.filter_by(username=username).first()
     if not user or not user.check_password(password):
@@ -2267,9 +2332,18 @@ def angular_auth_login():
             ip_address=get_real_ip(),
             user_agent=request.headers.get('User-Agent')
         )
-        return jsonify({'success': False, 'message': 'Invalid credentials'}), 401
+        return _angular_login_error('Invalid credentials', 401, 'invalid')
 
+    # This was the missing piece: without setting session.permanent the
+    # Flask session cookie was a browser-session cookie and disappeared on
+    # every browser restart. ``remember`` controls both the sliding session
+    # lifetime and the Flask-Login remember cookie.
+    session.permanent = remember
+    session['wol_keep_signed_in'] = remember
     login_user(user, remember=remember)
+    if not remember:
+        # Remove a remember cookie left over from an earlier login.
+        session['_remember'] = 'clear'
 
     AuditLog.log_action(
         action='login',
@@ -2281,7 +2355,14 @@ def angular_auth_login():
         user_agent=request.headers.get('User-Agent')
     )
 
-    return jsonify({'success': True, 'data': _serialize_user(user)})
+    if request.is_json:
+        response = jsonify({'success': True, 'data': _serialize_user(user)})
+    else:
+        # 303 makes the browser follow with GET /dashboard (Angular route).
+        response = redirect(url_for('dashboard'), code=303)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
 
 @app.route('/api/angular/auth/logout', methods=['POST'])
 @login_required
@@ -2290,7 +2371,12 @@ def angular_auth_logout():
     from flask_login import logout_user
     username = current_user.username
     logout_user()
-    return jsonify({'success': True, 'message': f'{username} logged out'})
+    # Do not clear the whole session here: Flask-Login stores the
+    # "delete remember cookie" marker in it.
+    session.pop('wol_keep_signed_in', None)
+    response = jsonify({'success': True, 'message': f'{username} logged out'})
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 # --- Dashboard ---
@@ -3340,6 +3426,9 @@ if __name__ == '__main__':
     # restarts the process on every file save, causing 502 errors and dropped
     # Socket.IO connections. Templates still update live (Jinja2 reads from disk).
     port = int(os.environ.get('PORT', 5000))
-    socketio.run(app, host='0.0.0.0', port=port, debug=True,
+    # Never force debug mode in production: the interactive Werkzeug debugger
+    # is a remote-code-execution risk if the port is reachable.
+    socketio.run(app, host='0.0.0.0', port=port,
+                 debug=bool(app.config.get('DEBUG', False)),
                  allow_unsafe_werkzeug=True, use_reloader=False)
 

@@ -293,9 +293,8 @@ export class NavbarComponent implements OnInit, OnDestroy {
   @HostListener('document:keydown.escape')
   onEscape(): void { this.close(); }
 
-  toggleMenu(): void { 
+  toggleMenu(): void {
     this.menuOpen = !this.menuOpen;
-    console.log('Menu toggled:', this.menuOpen);
   }
   close(): void { this.menuOpen = false; }
   toggleTheme(): void { this.theme.toggle(); }
