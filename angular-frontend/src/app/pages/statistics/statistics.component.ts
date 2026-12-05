@@ -97,7 +97,7 @@ interface HeatRow {
               <span class="kpi-icon green">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
               </span>
-              <span class="delta" [class.positive]="delta('avg_uptime').positive" [class.negative]="!delta('avg_uptime').positive && !delta('avg_uptime').neutral">
+              <span class="delta" [class.positive]="delta('avg_uptime').positive && !delta('avg_uptime').neutral" [class.negative]="!delta('avg_uptime').positive && !delta('avg_uptime').neutral" [class.neutral]="delta('avg_uptime').neutral">
                 {{ delta('avg_uptime').text }}
               </span>
             </div>
@@ -111,7 +111,7 @@ interface HeatRow {
               <span class="kpi-icon blue">
                 <svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4.09 12.97H11L9 22 19.91 10H13z"/></svg>
               </span>
-              <span class="delta" [class.positive]="delta('wol_count').positive" [class.negative]="!delta('wol_count').positive && !delta('wol_count').neutral">
+              <span class="delta" [class.positive]="delta('wol_count').positive && !delta('wol_count').neutral" [class.negative]="!delta('wol_count').positive && !delta('wol_count').neutral" [class.neutral]="delta('wol_count').neutral">
                 {{ delta('wol_count').text }}
               </span>
             </div>
@@ -125,7 +125,7 @@ interface HeatRow {
               <span class="kpi-icon red">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
               </span>
-              <span class="delta" [class.positive]="delta('shutdown_count').positive" [class.negative]="!delta('shutdown_count').positive && !delta('shutdown_count').neutral">
+              <span class="delta" [class.positive]="delta('shutdown_count').positive && !delta('shutdown_count').neutral" [class.negative]="!delta('shutdown_count').positive && !delta('shutdown_count').neutral" [class.neutral]="delta('shutdown_count').neutral">
                 {{ delta('shutdown_count').text }}
               </span>
             </div>
@@ -139,7 +139,7 @@ interface HeatRow {
               <span class="kpi-icon amber">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
               </span>
-              <span class="delta" [class.positive]="delta('online_hours').positive" [class.negative]="!delta('online_hours').positive && !delta('online_hours').neutral">
+              <span class="delta" [class.positive]="delta('online_hours').positive && !delta('online_hours').neutral" [class.negative]="!delta('online_hours').positive && !delta('online_hours').neutral" [class.neutral]="delta('online_hours').neutral">
                 {{ delta('online_hours').text }}
               </span>
             </div>
@@ -453,6 +453,7 @@ interface HeatRow {
     .delta { font-size: 0.62rem; font-weight: 800; padding: 3px 6px; border-radius: 99px; background: var(--bg-badge); color: var(--text-muted); }
     .delta.positive { background: rgba(16,185,129,0.11); color: #059669; }
     .delta.negative { background: rgba(239,68,68,0.1); color: #dc2626; }
+    .delta.neutral { background: var(--bg-badge); color: var(--text-muted); }
     .kpi-value { font-size: 1.5rem; line-height: 1.1; font-weight: 800; color: var(--text-heading); letter-spacing: -0.4px; }
     .kpi-value small { font-size: 0.8rem; font-weight: 700; margin-left: 2px; color: var(--text-muted); }
     .kpi-label { font-size: 0.7rem; color: var(--text-secondary); font-weight: 700; }
@@ -829,17 +830,19 @@ export class StatisticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const previous = (this.summary?.previous as any)?.[field] ?? 0;
     const diff = current - previous;
     if (field === 'avg_uptime') {
+      if (Math.abs(diff) < 0.05) return { text: '—', positive: false, neutral: true };
       return {
         text: `${diff >= 0 ? '+' : ''}${diff.toFixed(1)} pp`,
         positive: diff >= 0,
-        neutral: Math.abs(diff) < 0.05
+        neutral: false
       };
     }
     const pct = previous > 0 ? (diff / previous) * 100 : (current > 0 ? 100 : 0);
+    if (Math.abs(pct) < 0.5) return { text: '—', positive: false, neutral: true };
     return {
       text: `${pct >= 0 ? '+' : ''}${pct.toFixed(0)}%`,
       positive: pct >= 0,
-      neutral: Math.abs(pct) < 0.5
+      neutral: false
     };
   }
 
