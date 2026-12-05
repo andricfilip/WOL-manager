@@ -90,6 +90,8 @@ export interface StatisticsResponse {
   stats: StatEntry[];
   activity: ActivityPoint[];
   days: number;
+  room_id?: number | null;
+  rooms?: { id: number; name: string; building: string; floor: string }[];
 }
 
 export interface ActivityPoint {
@@ -101,6 +103,8 @@ export interface ActivityPoint {
 export interface StatEntry {
   id: number;
   name: string;
+  room_id?: number | null;
+  room_name?: string | null;
   os_type: string;
   os_detected?: string | null;
   current_status: string;
@@ -108,5 +112,6 @@ export interface StatEntry {
   online_hours: number;
   wol_count: number;
   shutdown_count: number;
+  shutdown_failed_count?: number;
   timeline: { time: string; status: string }[];
 }

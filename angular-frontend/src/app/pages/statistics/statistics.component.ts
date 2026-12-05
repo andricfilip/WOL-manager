@@ -1,5 +1,6 @@
 ﻿import { Component, OnInit, AfterViewInit, OnDestroy, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { NotificationService } from '../../services/notification.service';
@@ -13,7 +14,7 @@ Chart.register(...registerables);
 @Component({
   selector: 'app-statistics',
   standalone: true,
-  imports: [CommonModule, OsIconComponent],
+  imports: [CommonModule, FormsModule, OsIconComponent],
   template: `
     <div class="statistics-page">
       <div class="stats-hero">
@@ -23,6 +24,13 @@ Chart.register(...registerables);
           <p>Uptime, wake-ups and shutdown activity across your machines.</p>
         </div>
         <div class="stats-hero-actions">
+          <div class="room-filter" *ngIf="rooms.length">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-7h6v7"/></svg>
+            <select [(ngModel)]="selectedRoomId" (ngModelChange)="onRoomChange($event)">
+              <option [ngValue]="null">Sve prostorije</option>
+              <option *ngFor="let room of rooms" [ngValue]="room.id">{{ room.name }}</option>
+            </select>
+          </div>
           <div class="period-selector">
             <button *ngFor="let p of periods" class="period-btn"
                     [class.active]="selectedPeriod === p.days"
@@ -52,8 +60,9 @@ Chart.register(...registerables);
         <div class="empty-icon">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg>
         </div>
-        <h2>No statistics yet</h2>
-        <p>Uptime data will appear after the status monitor records some activity.</p>
+        <h2>{{ selectedRoomId ? 'No computers in this room' : 'No statistics yet' }}</h2>
+        <p>{{ selectedRoomId ? 'Izabrana prostorija nema računare ili nemate pristup njihovoj statistici.' : 'Uptime data will appear after the status monitor records some activity.' }}</p>
+        <button *ngIf="selectedRoomId" class="btn-export" (click)="loadStats(selectedPeriod, null)">Prikaži sve prostorije</button>
       </div>
 
       <ng-container *ngIf="!loading && stats.length > 0">
@@ -125,6 +134,30 @@ Chart.register(...registerables);
           </div>
         </div>
 
+        <!-- OS distribution -->
+        <div class="chart-card os-card">
+          <div class="chart-head">
+            <div>
+              <span class="chart-eyebrow">INVENTORY</span>
+              <h3>Operating systems</h3>
+            </div>
+            <span class="chart-total">{{ stats.length }} computers</span>
+          </div>
+          <div class="os-dist">
+            <div *ngFor="let item of osBreakdown" class="os-dist-row">
+              <div class="os-dist-label">
+                <app-os-icon [type]="item.type"></app-os-icon>
+                <span>{{ item.label }}</span>
+                <strong>{{ item.count }}</strong>
+              </div>
+              <div class="os-dist-track">
+                <div class="os-dist-fill" [style.width.%]="item.pct" [style.background]="item.color"></div>
+              </div>
+            </div>
+            <div *ngIf="!osBreakdown.length" class="act-empty">No OS data</div>
+          </div>
+        </div>
+
         <!-- Per-computer activity ranking -->
         <div class="chart-card activity-card">
           <div class="chart-head">
@@ -171,6 +204,7 @@ Chart.register(...registerables);
                 <div class="stat-name">
                   <app-os-icon [type]="stat.os_detected || stat.os_type"></app-os-icon>
                   <span class="stat-name-text">{{ stat.name }}</span>
+                  <span class="stat-room" *ngIf="stat.room_name">{{ stat.room_name }}</span>
                 </div>
                 <div class="stat-status" [class.online]="stat.current_status === 'online'"
                      [class.offline]="stat.current_status === 'offline'">
@@ -236,12 +270,13 @@ Chart.register(...registerables);
       from { opacity: 0; transform: translateY(8px); }
       to { opacity: 1; transform: translateY(0); }
     }
-    .stats-summary, .charts-row, .activity-card, .computer-stats {
+    .stats-summary, .charts-row, .os-card, .activity-card, .computer-stats {
       animation: riseIn 0.45s ease both;
     }
     .charts-row { animation-delay: 0.04s; }
-    .activity-card { animation-delay: 0.08s; }
-    .computer-stats { animation-delay: 0.12s; }
+    .os-card { animation-delay: 0.08s; }
+    .activity-card { animation-delay: 0.12s; }
+    .computer-stats { animation-delay: 0.16s; }
     .stats-hero {
       display: flex;
       justify-content: space-between;
@@ -271,6 +306,30 @@ Chart.register(...registerables);
       font-size: 0.9rem;
     }
     .stats-hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .room-filter {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 10px;
+      height: 38px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text-muted);
+    }
+    .room-filter .icon { width: 14px; height: 14px; }
+    .room-filter select {
+      appearance: none;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      max-width: 170px;
+      padding-right: 4px;
+    }
     .period-selector {
       display: flex;
       gap: 3px;
@@ -427,7 +486,15 @@ Chart.register(...registerables);
       justify-content: center;
     }
     .chart-wrap-pie canvas { max-width: 100%; }
-    .activity-card { margin-bottom: 28px; }
+    .activity-card { margin-bottom: 16px; }
+    .os-card { margin-bottom: 16px; }
+    .os-dist { display: flex; flex-direction: column; gap: 9px; }
+    .os-dist-row { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 14px; align-items: center; }
+    .os-dist-label { display: flex; align-items: center; gap: 7px; color: var(--text-secondary); font-size: 0.76rem; font-weight: 600; }
+    .os-dist-label strong { margin-left: auto; color: var(--text-heading); font-size: 0.76rem; }
+    .os-dist-track { height: 8px; border-radius: 99px; background: var(--bg-badge); overflow: hidden; }
+    .os-dist-fill { height: 100%; border-radius: 99px; transition: width 0.4s ease; }
+    .stat-room { margin-left: auto; color: var(--text-muted); font-size: 0.64rem; font-weight: 600; white-space: nowrap; }
 
     /* Activity panel */
     .chart-activity { display: flex; flex-direction: column; }
@@ -562,6 +629,9 @@ Chart.register(...registerables);
       .stats-hero h1 { font-size: 1.3rem; }
       .stats-hero p { font-size: 0.84rem; }
       .stats-hero-actions { width: 100%; flex-direction: column; align-items: stretch; }
+      .room-filter { width: 100%; }
+      .room-filter select { max-width: none; width: 100%; }
+      .os-dist-row { grid-template-columns: 1fr; gap: 5px; }
       .period-selector { width: 100%; }
       .period-btn { flex: 1; text-align: center; padding: 6px 8px; }
       .btn-export { justify-content: center; }
@@ -607,6 +677,8 @@ export class StatisticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
   stats: StatEntry[] = [];
   activity: ActivityPoint[] = [];
+  rooms: { id: number; name: string; building: string; floor: string }[] = [];
+  selectedRoomId: number | null = null;
   loading = true;
   selectedPeriod = 7;
   periods = [
@@ -631,6 +703,8 @@ export class StatisticsComponent implements OnInit, AfterViewInit, OnDestroy {
   get sortedByActivity(): StatEntry[] {
     return [...this.stats].sort((a, b) => (b.wol_count + b.shutdown_count) - (a.wol_count + a.shutdown_count));
   }
+
+  osBreakdown: { type: string; label: string; count: number; pct: number; color: string }[] = [];
 
   get maxWol(): number { return Math.max(1, ...this.stats.map(s => s.wol_count)); }
   get maxSd(): number { return Math.max(1, ...this.stats.map(s => s.shutdown_count)); }
@@ -662,20 +736,26 @@ export class StatisticsComponent implements OnInit, AfterViewInit, OnDestroy {
     this.activityChart?.destroy();
   }
 
-  loadStats(days: number): void {
+  loadStats(days: number, roomId: number | null | undefined = undefined): void {
     this.selectedPeriod = days;
+    if (roomId !== undefined) {
+      this.selectedRoomId = roomId;
+    }
     this.loading = true;
     this.timelineSegments.clear();
 
-    this.api.getStatistics(days).subscribe({
+    this.api.getStatistics(days, this.selectedRoomId).subscribe({
       next: (res: any) => {
         if (res.success && Array.isArray(res.stats)) {
           this.stats = res.stats;
           this.activity = Array.isArray(res.activity) ? res.activity : [];
+          this.rooms = Array.isArray(res.rooms) ? res.rooms : this.rooms;
+          this.rebuildOsBreakdown();
           this.calculateAllTimelines();
         } else {
           this.stats = [];
           this.activity = [];
+          this.osBreakdown = [];
           this.notify.error(res.message || 'Failed to load statistics');
         }
         this.loading = false;
@@ -685,10 +765,40 @@ export class StatisticsComponent implements OnInit, AfterViewInit, OnDestroy {
       },
       error: () => {
         this.stats = [];
+        this.osBreakdown = [];
         this.notify.error('Failed to load statistics');
         this.loading = false;
       }
     });
+  }
+
+  private rebuildOsBreakdown(): void {
+    const groups = new Map<string, number>();
+    for (const stat of this.stats) {
+      const type = stat.os_detected || stat.os_type || 'unknown';
+      groups.set(type, (groups.get(type) || 0) + 1);
+    }
+    const total = Math.max(1, this.stats.length);
+    const meta: Record<string, { label: string; color: string }> = {
+      windows: { label: 'Windows', color: '#3b82f6' },
+      linux: { label: 'Linux', color: '#f59e0b' },
+      macos: { label: 'macOS', color: '#64748b' },
+      unknown: { label: 'Unknown', color: '#94a3b8' }
+    };
+    const order = ['windows', 'linux', 'macos', 'unknown'];
+    this.osBreakdown = order
+      .filter(type => groups.has(type))
+      .map(type => ({
+        type,
+        label: meta[type]?.label || type,
+        count: groups.get(type) || 0,
+        pct: Math.round(((groups.get(type) || 0) / total) * 100),
+        color: meta[type]?.color || '#94a3b8'
+      }));
+  }
+
+  onRoomChange(roomId: number | null): void {
+    this.loadStats(this.selectedPeriod, roomId);
   }
 
   private calculateAllTimelines(): void {
@@ -786,13 +896,15 @@ export class StatisticsComponent implements OnInit, AfterViewInit, OnDestroy {
   downloadCsv(): void {
     const escape = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
     const rows = [
-      ['Computer', 'Uptime %', 'Online hours', 'Wake-ups', 'Shutdowns', 'Current status', 'Detected OS'],
+      ['Computer', 'Room', 'Uptime %', 'Online hours', 'Wake-ups', 'Shutdowns', 'Failed shutdowns', 'Current status', 'Detected OS'],
       ...this.stats.map(stat => [
         stat.name,
+        stat.room_name || '',
         stat.uptime_pct,
         stat.online_hours,
         stat.wol_count,
         stat.shutdown_count,
+        stat.shutdown_failed_count || 0,
         stat.current_status,
         stat.os_detected || stat.os_type
       ])

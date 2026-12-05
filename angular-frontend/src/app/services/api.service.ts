@@ -75,8 +75,10 @@ export class ApiService {
   }
 
   // ==================== Statistics ====================
-  getStatistics(days: number = 7): Observable<StatisticsResponse> {
-    return this.http.get<StatisticsResponse>(`/api/statistics/data?days=${days}`);
+  getStatistics(days: number = 7, roomId?: number | null): Observable<StatisticsResponse> {
+    let url = `/api/statistics/data?days=${days}`;
+    if (roomId) url += `&room_id=${roomId}`;
+    return this.http.get<StatisticsResponse>(url);
   }
 
   // ==================== Admin: Computers ====================

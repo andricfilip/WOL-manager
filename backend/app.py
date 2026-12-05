@@ -3490,14 +3490,28 @@ def statistics_data():
 
     days = request.args.get('days', 7, type=int)
     days = max(1, min(days, 90))
+    room_id = request.args.get('room_id', type=int)
     now = datetime.utcnow()
     cutoff = now - dt.timedelta(days=days)
     total_seconds = float(days * 86400)
 
     if current_user.is_admin:
         computers = Computer.query.all()
+        rooms = Room.query.order_by(Room.building, Room.floor, Room.name).all()
     else:
         computers = current_user.computers
+        assigned_ids = {c.id for c in computers}
+        rooms = [
+            room for room in Room.query.order_by(Room.building, Room.floor, Room.name).all()
+            if _room_visible_to_user(room) and any(c.id in assigned_ids for c in room.computers)
+        ]
+
+    active_room = None
+    if room_id:
+        active_room = Room.query.get_or_404(room_id)
+        if not _room_visible_to_user(active_room):
+            return jsonify({'success': False, 'message': 'Access denied'}), 403
+        computers = [c for c in computers if c.room_id == active_room.id]
 
     computer_stats = []
     for computer in computers:
@@ -3578,7 +3592,13 @@ def statistics_data():
 
         shutdown_count = ShutdownLog.query.filter(
             ShutdownLog.computer_id == computer.id,
-            ShutdownLog.timestamp >= cutoff
+            ShutdownLog.timestamp >= cutoff,
+            ShutdownLog.status == 'success'
+        ).count()
+        shutdown_failed_count = ShutdownLog.query.filter(
+            ShutdownLog.computer_id == computer.id,
+            ShutdownLog.timestamp >= cutoff,
+            ShutdownLog.status != 'success'
         ).count()
 
         timeline = [
@@ -3589,6 +3609,8 @@ def statistics_data():
         computer_stats.append({
             'id': computer.id,
             'name': computer.name,
+            'room_id': computer.room_id,
+            'room_name': computer.room.name if computer.room else None,
             'os_type': computer.os_type or 'unknown',
             'os_detected': computer.os_detected or computer.os_type or 'unknown',
             'current_status': computer.status or 'unknown',
@@ -3596,6 +3618,7 @@ def statistics_data():
             'online_hours': round(online_seconds / 3600, 1),
             'wol_count': wol_count,
             'shutdown_count': shutdown_count,
+            'shutdown_failed_count': shutdown_failed_count,
             'timeline': timeline
         })
 
@@ -3637,7 +3660,17 @@ def statistics_data():
         'success': True,
         'stats': computer_stats,
         'activity': activity,
-        'days': days
+        'days': days,
+        'room_id': room_id,
+        'rooms': [
+            {
+                'id': room.id,
+                'name': room.name,
+                'building': room.building or '',
+                'floor': room.floor or '',
+            }
+            for room in rooms
+        ],
     })
 
 # Error handlers
