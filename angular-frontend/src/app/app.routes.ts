@@ -19,6 +19,16 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/history/history.component').then(m => m.HistoryComponent)
   },
   {
+    path: 'rooms',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/rooms/rooms.component').then(m => m.RoomsComponent)
+  },
+  {
+    path: 'rooms/:id',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/rooms/room-detail.component').then(m => m.RoomDetailComponent)
+  },
+  {
     path: 'statistics',
     canActivate: [authGuard],
     loadComponent: () => import('./pages/statistics/statistics.component').then(m => m.StatisticsComponent)

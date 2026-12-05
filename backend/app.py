@@ -5,7 +5,7 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from datetime import datetime
 from config import config
-from models import db, User, Computer, WOLLog, ShutdownLog, AuditLog, ComputerGroup, UptimeLog, AppSettings, UserComputerPreference
+from models import db, User, Computer, Room, WOLLog, ShutdownLog, AuditLog, ComputerGroup, UptimeLog, AppSettings, UserComputerPreference
 from wol import send_wol_packet, validate_mac_address, check_host_status, shutdown_computer_ssh, detect_os_details
 from encryption import verify_encryption_setup
 from security import init_security, admin_required, validate_admin_status
@@ -2252,7 +2252,10 @@ def _serialize_computer(computer, include_ssh=False):
         'has_ssh': bool(computer.ssh_username and computer._ssh_password_encrypted),
         'ssh_auto_login': computer.ssh_auto_login,
         'assigned_users': [{'id': u.id, 'username': u.username} for u in computer.assigned_users],
-        'groups': [{'id': g.id, 'name': g.name} for g in computer.groups]
+        'groups': [{'id': g.id, 'name': g.name} for g in computer.groups],
+        'room_id': computer.room_id,
+        'room_x': computer.room_x,
+        'room_y': computer.room_y
     }
     if include_ssh:
         data['ssh_host'] = computer.ssh_host
@@ -2295,6 +2298,120 @@ def _serialize_group(group, include_computers=True):
     }
     if include_computers:
         data['computers'] = [{'id': c.id, 'name': c.name, 'ip_address': c.ip_address, 'status': c.status} for c in group.computers]
+    return data
+
+
+# --- Rooms / physical layout ---
+def _rooms_enabled():
+    """Rooms are an optional module, enabled by default."""
+    return AppSettings.get_bool('enable_rooms', default=True)
+
+
+def _app_config():
+    return {
+        'enable_rooms': _rooms_enabled(),
+        'rooms_default_view': AppSettings.get('rooms_default_view', 'plan') or 'plan',
+        'rooms_allow_view_switch': AppSettings.get_bool('rooms_allow_view_switch', default=True),
+    }
+
+def _clamp_grid(value, default=5):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        number = default
+    return max(1, min(number, 12))
+
+def _room_visible_to_user(room):
+    """Return True when the current user may see this room."""
+    if current_user.is_admin:
+        return True
+    if room.visibility == 'hidden':
+        return False
+    if room.visibility == 'all':
+        return True
+    assigned_ids = {c.id for c in current_user.computers}
+    return any(c.id in assigned_ids for c in room.computers)
+
+def _serialize_room_summary(room):
+    computers = room.computers.all()
+    computers.sort(key=lambda c: (c.room_y if c.room_y is not None else 999,
+                                  c.room_x if c.room_x is not None else 999,
+                                  c.name.lower()))
+    online = sum(1 for c in computers if c.status == 'online')
+    return {
+        'id': room.id,
+        'name': room.name,
+        'building': room.building or '',
+        'floor': room.floor or '',
+        'description': room.description or '',
+        'grid_cols': room.grid_cols or 5,
+        'grid_rows': room.grid_rows or 5,
+        'visibility': room.visibility or 'all',
+        'total_computers': len(computers),
+        'online_computers': online,
+        'computers': [{
+            'id': c.id,
+            'name': c.name,
+            'status': c.status or 'unknown',
+            'os_type': c.os_type or 'unknown',
+            'os_detected': c.os_detected,
+            'room_x': c.room_x,
+            'room_y': c.room_y,
+        } for c in computers],
+    }
+
+def _serialize_room_computer(computer, assigned_ids):
+    """Serialize a computer for the room view.
+
+    Every authenticated user may see the computer name/OS/status. Sensitive
+    connection details and control actions are only exposed to admins and
+    users to whom the computer is assigned.
+    """
+    is_admin = current_user.is_admin
+    is_assigned = is_admin or computer.id in assigned_ids
+    can_control = is_admin or (is_assigned and _can_operate(current_user, computer))
+    data = {
+        'id': computer.id,
+        'name': computer.name,
+        'status': computer.status or 'unknown',
+        'os_type': computer.os_type or 'unknown',
+        'os_detected': computer.os_detected,
+        'os_confidence': computer.os_confidence or 0,
+        'os_detected_at': computer.os_detected_at.isoformat() + 'Z' if computer.os_detected_at else None,
+        'room_id': computer.room_id,
+        'room_name': computer.room.name if computer.room else None,
+        'room_x': computer.room_x,
+        'room_y': computer.room_y,
+        'assigned_users': [{'id': u.id, 'username': u.username} for u in computer.assigned_users],
+        'can_control': can_control,
+        'is_assigned': is_assigned,
+    }
+    if is_assigned:
+        has_ssh = bool(computer.ssh_username and computer._ssh_password_encrypted)
+        data.update({
+            'ip_address': computer.ip_address,
+            'mac_address': computer.mac_address,
+            'description': computer.description,
+            'last_wol': computer.last_wol.isoformat() if computer.last_wol else None,
+            'last_shutdown': computer.last_shutdown.isoformat() if computer.last_shutdown else None,
+            'last_checked': computer.last_checked.isoformat() if computer.last_checked else None,
+            'has_ssh': has_ssh,
+            'ssh_auto_login': bool(computer.ssh_auto_login),
+            'role': _get_user_role(current_user, computer),
+        })
+    else:
+        # Never leak network credentials/details to users who cannot operate it.
+        data.update({
+            'ip_address': None,
+            'mac_address': None,
+            'description': None,
+            'last_wol': None,
+            'last_shutdown': None,
+            'last_checked': computer.last_checked.isoformat() if computer.last_checked else None,
+            'has_ssh': False,
+            'ssh_auto_login': False,
+            'role': None,
+        })
     return data
 
 
@@ -2343,6 +2460,15 @@ def angular_auth_me():
         response = jsonify({'success': False, 'data': None})
     else:
         response = jsonify({'success': True, 'data': _serialize_user(current_user)})
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@app.route('/api/angular/app-config', methods=['GET'])
+@login_required
+def angular_app_config():
+    """Small authenticated config used by the SPA shell/navigation."""
+    response = jsonify({'success': True, 'data': _app_config()})
     response.headers['Cache-Control'] = 'no-store'
     return response
 
@@ -2459,6 +2585,365 @@ def angular_dashboard():
             'enable_search': enable_search,
             'user_roles': user_roles
         }
+    })
+
+
+# --- Rooms ---
+@app.route('/api/angular/rooms', methods=['GET'])
+@login_required
+def angular_rooms():
+    """List visible rooms with compact layout previews."""
+    if not _rooms_enabled() and not current_user.is_admin:
+        return jsonify({'success': False, 'message': 'Rooms module is disabled'}), 403
+
+    rooms = Room.query.order_by(Room.building, Room.floor, Room.name).all()
+    visible = [room for room in rooms if _room_visible_to_user(room)]
+
+    return jsonify({
+        'success': True,
+        'settings': _app_config(),
+        'data': {'rooms': [_serialize_room_summary(room) for room in visible]}
+    })
+
+
+@app.route('/api/angular/rooms', methods=['POST'])
+@login_required
+def angular_rooms_create():
+    """Admin: create a room."""
+    if not current_user.is_admin:
+        return jsonify({'success': False, 'message': 'Access denied'}), 403
+
+    data = request.get_json() or {}
+    name = str(data.get('name', '')).strip()
+    if not name:
+        return jsonify({'success': False, 'message': 'Room name is required'}), 400
+
+    visibility = data.get('visibility', 'all')
+    if visibility not in ('all', 'assigned', 'hidden'):
+        visibility = 'all'
+
+    room = Room(
+        name=name[:120],
+        building=str(data.get('building', '')).strip()[:120] or None,
+        floor=str(data.get('floor', '')).strip()[:50] or None,
+        description=str(data.get('description', '')).strip()[:500] or None,
+        grid_cols=_clamp_grid(data.get('grid_cols', 5)),
+        grid_rows=_clamp_grid(data.get('grid_rows', 5)),
+        visibility=visibility,
+    )
+    db.session.add(room)
+    db.session.commit()
+
+    AuditLog.log_action(
+        action='room_create', user=current_user, resource_type='room',
+        resource_id=room.id, status='success',
+        details=f'Created room "{room.name}"',
+        ip_address=get_real_ip(), user_agent=request.headers.get('User-Agent')
+    )
+    return jsonify({'success': True, 'data': {'room': _serialize_room_summary(room)}})
+
+
+@app.route('/api/angular/rooms/<int:room_id>', methods=['GET'])
+@login_required
+def angular_room_detail(room_id):
+    """Room detail with computers, permissions and admin placement trays."""
+    if not _rooms_enabled() and not current_user.is_admin:
+        return jsonify({'success': False, 'message': 'Rooms module is disabled'}), 403
+
+    room = Room.query.get_or_404(room_id)
+    if not _room_visible_to_user(room):
+        return jsonify({'success': False, 'message': 'Access denied'}), 403
+
+    assigned_ids = {c.id for c in current_user.computers}
+    room_computers = room.computers.all()
+    placed = [c for c in room_computers if c.room_x is not None and c.room_y is not None]
+    unplaced = [c for c in room_computers if c.room_x is None or c.room_y is None]
+    placed.sort(key=lambda c: (c.room_y or 0, c.room_x or 0, c.name.lower()))
+
+    data = {
+        'room': _serialize_room_summary(room),
+        'computers': [_serialize_room_computer(c, assigned_ids) for c in placed],
+        'unplaced': [_serialize_room_computer(c, assigned_ids) for c in unplaced],
+        'settings': _app_config(),
+    }
+
+    if current_user.is_admin:
+        room_ids = {c.id for c in room_computers}
+        available = [
+            c for c in Computer.query.order_by(Computer.name).all()
+            if c.id not in room_ids
+        ]
+        data['available'] = [_serialize_room_computer(c, assigned_ids) for c in available]
+        # Kept for compatibility with older frontends; same meaning as
+        # "computers not currently in this room" in the admin edit tray.
+        data['unassigned'] = data['available']
+
+    return jsonify({'success': True, 'data': data})
+
+
+@app.route('/api/angular/rooms/<int:room_id>', methods=['PUT'])
+@login_required
+def angular_room_update(room_id):
+    """Admin: update room metadata."""
+    if not current_user.is_admin:
+        return jsonify({'success': False, 'message': 'Access denied'}), 403
+
+    room = Room.query.get_or_404(room_id)
+    data = request.get_json() or {}
+
+    if 'name' in data:
+        name = str(data.get('name', '')).strip()
+        if not name:
+            return jsonify({'success': False, 'message': 'Room name is required'}), 400
+        room.name = name[:120]
+    if 'building' in data:
+        room.building = str(data.get('building', '')).strip()[:120] or None
+    if 'floor' in data:
+        room.floor = str(data.get('floor', '')).strip()[:50] or None
+    if 'description' in data:
+        room.description = str(data.get('description', '')).strip()[:500] or None
+    if 'grid_cols' in data:
+        room.grid_cols = _clamp_grid(data.get('grid_cols'), room.grid_cols or 5)
+    if 'grid_rows' in data:
+        room.grid_rows = _clamp_grid(data.get('grid_rows'), room.grid_rows or 5)
+    if 'visibility' in data and data['visibility'] in ('all', 'assigned', 'hidden'):
+        room.visibility = data['visibility']
+
+    # A smaller grid must not leave computers at invisible coordinates.
+    for computer in room.computers.all():
+        if (computer.room_x is not None and computer.room_x >= (room.grid_cols or 5)) or \
+           (computer.room_y is not None and computer.room_y >= (room.grid_rows or 5)):
+            computer.room_x = None
+            computer.room_y = None
+
+    db.session.commit()
+    return jsonify({'success': True, 'data': {'room': _serialize_room_summary(room)}})
+
+
+@app.route('/api/angular/rooms/<int:room_id>', methods=['DELETE'])
+@login_required
+def angular_room_delete(room_id):
+    """Admin: delete a room. Computers are kept, only unassigned."""
+    if not current_user.is_admin:
+        return jsonify({'success': False, 'message': 'Access denied'}), 403
+
+    room = Room.query.get_or_404(room_id)
+    name = room.name
+    Computer.query.filter_by(room_id=room.id).update(
+        {'room_id': None, 'room_x': None, 'room_y': None},
+        synchronize_session=False
+    )
+    db.session.delete(room)
+    db.session.commit()
+
+    AuditLog.log_action(
+        action='room_delete', user=current_user, resource_type='room',
+        resource_id=room_id, status='success',
+        details=f'Deleted room "{name}" (computers kept)',
+        ip_address=get_real_ip(), user_agent=request.headers.get('User-Agent')
+    )
+    return jsonify({'success': True, 'message': f'Room "{name}" deleted'})
+
+
+@app.route('/api/angular/rooms/<int:room_id>/layout', methods=['PUT'])
+@login_required
+def angular_room_layout(room_id):
+    """Admin: save room grid size and computer positions."""
+    if not current_user.is_admin:
+        return jsonify({'success': False, 'message': 'Access denied'}), 403
+
+    room = Room.query.get_or_404(room_id)
+    data = request.get_json() or {}
+
+    room.grid_cols = _clamp_grid(data.get('grid_cols', room.grid_cols or 5))
+    room.grid_rows = _clamp_grid(data.get('grid_rows', room.grid_rows or 5))
+
+    placements = data.get('placements')
+    if not isinstance(placements, list):
+        return jsonify({'success': False, 'message': 'placements must be a list'}), 400
+
+    seen_positions = set()
+    seen_computers = set()
+    for placement in placements:
+        try:
+            cid = int(placement.get('computer_id'))
+            x = int(placement.get('x'))
+            y = int(placement.get('y'))
+        except (TypeError, ValueError, AttributeError):
+            return jsonify({'success': False, 'message': 'Invalid placement'}), 400
+
+        if cid in seen_computers:
+            return jsonify({'success': False, 'message': 'Duplicate computer in layout'}), 400
+        if not (0 <= x < room.grid_cols and 0 <= y < room.grid_rows):
+            return jsonify({'success': False, 'message': 'Placement is outside the grid'}), 400
+        if (x, y) in seen_positions:
+            return jsonify({'success': False, 'message': 'Two computers cannot share a cell'}), 400
+
+        computer = db.session.get(Computer, cid)
+        if not computer:
+            return jsonify({'success': False, 'message': f'Computer {cid} not found'}), 400
+
+        computer.room_id = room.id
+        computer.room_x = x
+        computer.room_y = y
+        seen_positions.add((x, y))
+        seen_computers.add(cid)
+
+    # Computers that remain in this room but are not on the grid stay in the
+    # "unplaced" tray. Removing a computer from the room is a separate action.
+    for computer in room.computers.all():
+        if computer.id not in seen_computers:
+            computer.room_x = None
+            computer.room_y = None
+
+    remove_ids = data.get('remove_ids') or []
+    for raw_id in remove_ids:
+        try:
+            cid = int(raw_id)
+        except (TypeError, ValueError):
+            continue
+        computer = db.session.get(Computer, cid)
+        if computer and computer.room_id == room.id:
+            computer.room_id = None
+            computer.room_x = None
+            computer.room_y = None
+
+    db.session.commit()
+    AuditLog.log_action(
+        action='room_layout_update', user=current_user, resource_type='room',
+        resource_id=room.id, status='success',
+        details=f'Updated layout for room "{room.name}" ({len(placements)} placed)',
+        ip_address=get_real_ip(), user_agent=request.headers.get('User-Agent')
+    )
+    socketio.emit('room_layout_update', {'room_id': room.id})
+    return jsonify({'success': True, 'message': 'Layout saved', 'data': {'room': _serialize_room_summary(room)}})
+
+
+@app.route('/api/angular/rooms/<int:room_id>/computers/<int:computer_id>', methods=['DELETE'])
+@login_required
+def angular_room_remove_computer(room_id, computer_id):
+    """Admin: remove a computer from a room without deleting it."""
+    if not current_user.is_admin:
+        return jsonify({'success': False, 'message': 'Access denied'}), 403
+
+    room = Room.query.get_or_404(room_id)
+    computer = Computer.query.get_or_404(computer_id)
+    if computer.room_id != room.id:
+        return jsonify({'success': False, 'message': 'Computer is not in this room'}), 400
+
+    computer.room_id = None
+    computer.room_x = None
+    computer.room_y = None
+    db.session.commit()
+
+    AuditLog.log_action(
+        action='room_computer_remove', user=current_user, resource_type='room',
+        resource_id=room.id, status='success',
+        details=f'Removed computer "{computer.name}" from room "{room.name}"',
+        ip_address=get_real_ip(), user_agent=request.headers.get('User-Agent')
+    )
+    return jsonify({'success': True, 'message': f'"{computer.name}" removed from room'})
+
+
+@app.route('/api/angular/rooms/<int:room_id>/action', methods=['POST'])
+@login_required
+@limiter.limit("20 per minute")
+def angular_room_action(room_id):
+    """Wake or shut down computers in a room.
+
+    Admins can target every computer. A regular user can only target computers
+    assigned to them; the server filters/enforces this even if the UI is
+    manipulated.
+    """
+    room = Room.query.get_or_404(room_id)
+    if not _room_visible_to_user(room):
+        return jsonify({'success': False, 'message': 'Access denied'}), 403
+
+    data = request.get_json() or {}
+    action = data.get('action')
+    if action not in ('wake', 'shutdown'):
+        return jsonify({'success': False, 'message': 'Invalid action'}), 400
+
+    assigned_ids = {c.id for c in current_user.computers}
+    requested_ids = data.get('computer_ids')
+    requested_set = None
+    if requested_ids is not None:
+        try:
+            requested_set = {int(cid) for cid in requested_ids}
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'message': 'Invalid computer_ids'}), 400
+
+    targets = []
+    for computer in room.computers.all():
+        if requested_set is not None and computer.id not in requested_set:
+            continue
+        if current_user.is_admin:
+            allowed = True
+        else:
+            allowed = computer.id in assigned_ids and _can_operate(current_user, computer)
+        if allowed:
+            targets.append(computer)
+
+    if not targets:
+        return jsonify({'success': False, 'message': 'You cannot control these computers'}), 403
+
+    results = []
+    now = datetime.utcnow()
+    for computer in targets:
+        if action == 'wake':
+            success, message = send_wol_packet(computer.mac_address, ip_address=computer.ip_address)
+            db.session.add(WOLLog(
+                user_id=current_user.id,
+                computer_id=computer.id,
+                status='sent' if success else 'failed',
+            ))
+            computer.last_wol = now
+        else:
+            if computer.status != 'online':
+                results.append({'id': computer.id, 'name': computer.name, 'success': False, 'message': 'Computer is offline'})
+                continue
+            if not computer.ssh_username or not computer._ssh_password_encrypted:
+                results.append({'id': computer.id, 'name': computer.name, 'success': False, 'message': 'SSH is not configured'})
+                continue
+            ssh_host = computer.ssh_host if computer.ssh_host and computer.ssh_host.strip() else computer.ip_address
+            success, message = shutdown_computer_ssh(
+                host=ssh_host,
+                username=computer.ssh_username,
+                password=computer.ssh_password,
+                port=computer.ssh_port or 22,
+                os_type=computer.os_detected or computer.os_type or 'linux',
+            )
+            db.session.add(ShutdownLog(
+                user_id=current_user.id,
+                computer_id=computer.id,
+                status='success' if success else 'failed',
+                error_message=None if success else message,
+            ))
+            if success:
+                computer.last_shutdown = now
+                computer.status = 'offline'
+
+        results.append({'id': computer.id, 'name': computer.name, 'success': success, 'message': message})
+        if success and action == 'shutdown':
+            socketio.emit('status_update', {
+                'computer_id': computer.id,
+                'status': 'offline',
+                'last_checked': now.strftime('%Y-%m-%d %H:%M:%S')
+            }, namespace='/')
+
+    db.session.commit()
+    AuditLog.log_action(
+        action=f'room_{action}', user=current_user, resource_type='room',
+        resource_id=room.id, status='success',
+        details=f'{action.title()} requested for {len(results)} computer(s) in "{room.name}"',
+        ip_address=get_real_ip(), user_agent=request.headers.get('User-Agent')
+    )
+
+    ok = sum(1 for result in results if result['success'])
+    return jsonify({
+        'success': ok > 0,
+        'message': f'{ok}/{len(results)} computer(s) processed',
+        'results': results,
     })
 
 
@@ -2626,6 +3111,15 @@ def angular_admin_create_computer():
         created_by_id=None
     )
 
+    room_id = data.get('room_id')
+    if room_id:
+        try:
+            room = db.session.get(Room, int(room_id))
+            if room:
+                computer.room_id = room.id
+        except (TypeError, ValueError):
+            pass
+
     db.session.add(computer)
     db.session.flush()
 
@@ -2682,6 +3176,21 @@ def angular_admin_update_computer(cid):
     new_password = data.get('ssh_password', '').strip()
     if new_password:
         computer.ssh_password = new_password
+
+    if 'room_id' in data:
+        raw_room_id = data.get('room_id')
+        new_room_id = None
+        if raw_room_id not in (None, '', 0, '0'):
+            try:
+                new_room_id = int(raw_room_id)
+            except (TypeError, ValueError):
+                new_room_id = None
+        if new_room_id is not None and not db.session.get(Room, new_room_id):
+            return jsonify({'success': False, 'message': 'Room not found'}), 400
+        if new_room_id != computer.room_id:
+            computer.room_x = None
+            computer.room_y = None
+        computer.room_id = new_room_id
 
     # Update user assignments
     if 'assigned_users' in data:
@@ -2884,6 +3393,9 @@ def angular_admin_settings_get():
     settings = {
         'enable_groups': AppSettings.get_bool('enable_groups', default=True),
         'enable_search': AppSettings.get_bool('enable_search', default=True),
+        'enable_rooms': AppSettings.get_bool('enable_rooms', default=True),
+        'rooms_default_view': AppSettings.get('rooms_default_view', 'plan') or 'plan',
+        'rooms_allow_view_switch': AppSettings.get_bool('rooms_allow_view_switch', default=True),
         'language': AppSettings.get('app_language', 'sr') or 'sr',
         'app_title': AppSettings.get('app_title', 'WOL Manager') or 'WOL Manager',
         'max_computers_per_page': int(AppSettings.get('max_computers_per_page', '20') or 20),
@@ -2893,6 +3405,7 @@ def angular_admin_settings_get():
         'total_users': User.query.count(),
         'total_computers': Computer.query.count(),
         'total_groups': ComputerGroup.query.count(),
+        'total_rooms': Room.query.count(),
         'version': '1.0.0'
     }
 
@@ -2911,6 +3424,14 @@ def angular_admin_settings_save():
         AppSettings.set('enable_groups', str(data['enable_groups']).lower(), 'Enable groups')
     if 'enable_search' in data:
         AppSettings.set('enable_search', str(data['enable_search']).lower(), 'Enable search')
+    if 'enable_rooms' in data:
+        AppSettings.set('enable_rooms', str(data['enable_rooms']).lower(), 'Enable rooms module')
+    if 'rooms_default_view' in data:
+        view = data['rooms_default_view']
+        if view in ('list', 'plan'):
+            AppSettings.set('rooms_default_view', view, 'Default room view')
+    if 'rooms_allow_view_switch' in data:
+        AppSettings.set('rooms_allow_view_switch', str(data['rooms_allow_view_switch']).lower(), 'Allow room view switch')
     if 'language' in data:
         lang = data['language']
         if lang in ('sr', 'en'):

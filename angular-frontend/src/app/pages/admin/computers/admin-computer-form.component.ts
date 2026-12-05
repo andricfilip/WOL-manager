@@ -6,6 +6,7 @@ import { ApiService } from '../../../services/api.service';
 import { NotificationService } from '../../../services/notification.service';
 import { User } from '../../../models/user.model';
 import { Computer, ComputerFormData, OsDetectionResult } from '../../../models/computer.model';
+import { RoomSummary } from '../../../models/room.model';
 
 @Component({
   selector: 'app-admin-computer-form',
@@ -66,6 +67,15 @@ import { Computer, ComputerFormData, OsDetectionResult } from '../../../models/c
               <small class="form-hint" *ngIf="!form.ip_address">
                 Enter an IP address to auto-detect the operating system.
               </small>
+            </div>
+            <div class="form-group">
+              <label>Prostorija</label>
+              <select [(ngModel)]="form.room_id">
+                <option [ngValue]="null">Neraspoređeno</option>
+                <option *ngFor="let room of rooms" [ngValue]="room.id">
+                  {{ room.name }}<ng-container *ngIf="room.building"> · {{ room.building }}</ng-container>
+                </option>
+              </select>
             </div>
           </div>
           <div class="form-group full">
@@ -347,11 +357,13 @@ export class AdminComputerFormComponent implements OnInit {
   osDetection: OsDetectionResult | null = null;
   allUsers: User[] = [];
   assignedUsers: Map<number, string> = new Map();
+  rooms: RoomSummary[] = [];
+  returnRoomId: number | null = null;
 
   form: ComputerFormData = {
     name: '', mac_address: '', ip_address: '', description: '',
     os_type: 'unknown', ssh_host: '', ssh_port: 22, ssh_username: '',
-    ssh_password: '', ssh_auto_login: false, assigned_users: []
+    ssh_password: '', ssh_auto_login: false, assigned_users: [], room_id: null
   };
 
   constructor(
@@ -362,6 +374,10 @@ export class AdminComputerFormComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
+    const roomParam = this.route.snapshot.queryParamMap.get('room_id');
+    this.returnRoomId = roomParam ? +roomParam : null;
+    this.loadRooms();
+
     const id = this.route.snapshot.paramMap.get('id');
     if (id) {
       this.isEdit = true;
@@ -370,6 +386,18 @@ export class AdminComputerFormComponent implements OnInit {
     } else {
       this.loadUsers();
     }
+  }
+
+  loadRooms(): void {
+    this.api.getRooms().subscribe({
+      next: res => {
+        this.rooms = res.data?.rooms || [];
+        if (!this.isEdit && this.returnRoomId && this.rooms.some(r => r.id === this.returnRoomId)) {
+          this.form.room_id = this.returnRoomId;
+        }
+      },
+      error: () => {}
+    });
   }
 
   loadComputer(): void {
@@ -381,7 +409,7 @@ export class AdminComputerFormComponent implements OnInit {
             name: c.name, mac_address: c.mac_address, ip_address: c.ip_address || '',
             description: c.description || '', os_type: c.os_type, ssh_host: c.ssh_host || '',
             ssh_port: c.ssh_port || 22, ssh_username: c.ssh_username || '', ssh_password: '',
-            ssh_auto_login: c.ssh_auto_login, assigned_users: []
+            ssh_auto_login: c.ssh_auto_login, assigned_users: [], room_id: c.room_id ?? null
           };
           if (c.os_detected && c.os_detected !== 'unknown') {
             this.form.os_type = c.os_detected;
@@ -492,6 +520,10 @@ export class AdminComputerFormComponent implements OnInit {
   }
 
   goBack(): void {
+    if (this.returnRoomId) {
+      this.router.navigate(['/rooms', this.returnRoomId]);
+      return;
+    }
     this.router.navigate(['../'], { relativeTo: this.route });
   }
 }

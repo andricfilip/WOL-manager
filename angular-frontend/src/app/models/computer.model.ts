@@ -21,6 +21,9 @@ export interface Computer {
   created_by_id: number | null;
   assigned_users?: AssignedUser[];
   groups?: ComputerGroup[];
+  room_id?: number | null;
+  room_x?: number | null;
+  room_y?: number | null;
 }
 
 export interface AssignedUser {
@@ -110,6 +113,9 @@ export interface TimelineEntry {
 export interface AppSettings {
   enable_groups: boolean;
   enable_search: boolean;
+  enable_rooms?: boolean;
+  rooms_default_view?: 'list' | 'plan';
+  rooms_allow_view_switch?: boolean;
   app_language?: 'sr' | 'en';
   language?: string;
   app_title?: string;
@@ -128,6 +134,7 @@ export interface ComputerFormData {
   ssh_password: string;
   ssh_auto_login: boolean;
   assigned_users: { user_id: number; role: string }[];
+  room_id?: number | null;
 }
 
 export interface GroupFormData {

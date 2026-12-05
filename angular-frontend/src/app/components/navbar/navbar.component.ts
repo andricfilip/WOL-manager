@@ -2,6 +2,7 @@ import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule, Router, NavigationEnd } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
+import { AppConfigService } from '../../services/app-config.service';
 import { ThemeService } from '../../services/theme.service';
 import { Subscription, filter } from 'rxjs';
 
@@ -46,6 +47,10 @@ import { Subscription, filter } from 'rxjs';
              [routerLinkActiveOptions]="{exact:true}" (click)="close()">
             <span class="link-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span>
             <span class="link-label">Dashboard</span>
+          </a>
+          <a *ngIf="roomsEnabled" class="sidebar-link" routerLink="/rooms" routerLinkActive="active" (click)="close()">
+            <span class="link-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-7h6v7"/><path d="M9 10h.01"/><path d="M15 10h.01"/></svg></span>
+            <span class="link-label">Prostorije</span>
           </a>
           <a class="sidebar-link" routerLink="/statistics" routerLinkActive="active" (click)="close()">
             <span class="link-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg></span>
@@ -265,14 +270,17 @@ export class NavbarComponent implements OnInit, OnDestroy {
   menuOpen = false;
   isDark = false;
   username = '';
+  roomsEnabled = true;
   private sub!: Subscription;
   private themeSub!: Subscription;
   private routerSub!: Subscription;
+  private configSub!: Subscription;
 
   constructor(
     private authService: AuthService,
     private router: Router,
-    private theme: ThemeService
+    private theme: ThemeService,
+    private appConfig: AppConfigService
   ) {}
 
   ngOnInit(): void {
@@ -280,6 +288,12 @@ export class NavbarComponent implements OnInit, OnDestroy {
       this.isAuthenticated = !!user;
       this.isAdmin = user?.is_admin ?? false;
       this.username = user?.username ?? '';
+      if (user) {
+        this.appConfig.load().subscribe();
+      }
+    });
+    this.configSub = this.appConfig.config$.subscribe(config => {
+      this.roomsEnabled = config?.enable_rooms ?? true;
     });
     this.themeSub = this.theme.theme$.subscribe(t => this.isDark = t === 'dark');
     this.routerSub = this.router.events.pipe(
@@ -291,6 +305,7 @@ export class NavbarComponent implements OnInit, OnDestroy {
     this.sub?.unsubscribe();
     this.themeSub?.unsubscribe();
     this.routerSub?.unsubscribe();
+    this.configSub?.unsubscribe();
   }
 
   @HostListener('document:keydown.escape')

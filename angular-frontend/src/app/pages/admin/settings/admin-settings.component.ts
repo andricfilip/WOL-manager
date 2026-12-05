@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../../services/api.service';
+import { AppConfigService } from '../../../services/app-config.service';
 import { NotificationService } from '../../../services/notification.service';
 import { AppSettings } from '../../../models/computer.model';
 
@@ -58,6 +59,41 @@ interface SettingsData {
           </div>
         </div>
 
+        <!-- Rooms / office layout -->
+        <div class="settings-card">
+          <h3>🏢 Prostorije</h3>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label">Enable Rooms</span>
+              <span class="setting-desc">Show the optional room / office layout module</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" [(ngModel)]="settings.enable_rooms">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label">Default view</span>
+              <span class="setting-desc">How a room opens for users</span>
+            </div>
+            <select [(ngModel)]="settings.rooms_default_view" class="setting-select">
+              <option value="plan">Tlocrt</option>
+              <option value="list">Lista</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label">Allow view switch</span>
+              <span class="setting-desc">Users can switch between list and floor plan</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" [(ngModel)]="settings.rooms_allow_view_switch">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+
         <!-- Appearance -->
         <div class="settings-card">
           <h3>🎨 Appearance</h3>
@@ -85,6 +121,7 @@ interface SettingsData {
             <div class="info-item"><span class="info-label">Total Users</span><span class="info-value">{{ systemInfo.total_users || '-' }}</span></div>
             <div class="info-item"><span class="info-label">Total Computers</span><span class="info-value">{{ systemInfo.total_computers || '-' }}</span></div>
             <div class="info-item"><span class="info-label">Total Groups</span><span class="info-value">{{ systemInfo.total_groups || '-' }}</span></div>
+            <div class="info-item"><span class="info-label">Total Rooms</span><span class="info-value">{{ systemInfo.total_rooms || '-' }}</span></div>
           </div>
         </div>
 
@@ -195,14 +232,20 @@ interface SettingsData {
 })
 export class AdminSettingsComponent implements OnInit {
   settings: any = {
-    language: 'sr', enable_groups: true, enable_search: true, app_title: 'WOL Manager', max_computers_per_page: 20
+    language: 'sr', enable_groups: true, enable_search: true,
+    enable_rooms: true, rooms_default_view: 'plan', rooms_allow_view_switch: true,
+    app_title: 'WOL Manager', max_computers_per_page: 20
   };
 
   systemInfo: any = {};
   loading = true;
   saving = false;
 
-  constructor(private api: ApiService, private notify: NotificationService) {}
+  constructor(
+    private api: ApiService,
+    private notify: NotificationService,
+    private appConfig: AppConfigService
+  ) {}
 
   ngOnInit(): void {
     this.api.getSettings().subscribe({
@@ -219,8 +262,16 @@ export class AdminSettingsComponent implements OnInit {
     this.saving = true;
     this.api.saveSettings(this.settings).subscribe({
       next: (res) => {
-        if (res.success) this.notify.success('Settings saved!');
-        else this.notify.error(res.message || 'Failed');
+        if (res.success) {
+          this.notify.success('Settings saved!');
+          this.appConfig.set({
+            enable_rooms: !!this.settings.enable_rooms,
+            rooms_default_view: this.settings.rooms_default_view === 'list' ? 'list' : 'plan',
+            rooms_allow_view_switch: !!this.settings.rooms_allow_view_switch
+          });
+        } else {
+          this.notify.error(res.message || 'Failed');
+        }
         this.saving = false;
       },
       error: () => { this.notify.error('Failed to save settings'); this.saving = false; }

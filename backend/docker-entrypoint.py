@@ -212,7 +212,54 @@ def run_migrations(database_url):
             needs_migration = True
         else:
             print("✓ 'created_by_id' column already exists")
-        
+
+        # Create room table and add layout columns to computer.
+        if 'room' not in inspector.get_table_names():
+            print("\n➜ Creating 'room' table...")
+            with engine.connect() as conn:
+                conn.execute(text("""
+                    CREATE TABLE room (
+                        id SERIAL PRIMARY KEY,
+                        name VARCHAR(120) NOT NULL,
+                        building VARCHAR(120),
+                        floor VARCHAR(50),
+                        description VARCHAR(500),
+                        grid_cols INTEGER NOT NULL DEFAULT 5,
+                        grid_rows INTEGER NOT NULL DEFAULT 5,
+                        visibility VARCHAR(20) NOT NULL DEFAULT 'all',
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                """))
+                conn.commit()
+            print("✓ 'room' table created")
+            needs_migration = True
+        else:
+            print("✓ 'room' table already exists")
+
+        room_columns = {
+            'room_id': 'INTEGER REFERENCES room(id)',
+            'room_x': 'INTEGER',
+            'room_y': 'INTEGER',
+        }
+        for col_name, col_type in room_columns.items():
+            if col_name not in columns:
+                print(f"\n➜ Adding '{col_name}' column...")
+                with engine.connect() as conn:
+                    conn.execute(text(
+                        f"ALTER TABLE computer ADD COLUMN {col_name} {col_type}"
+                    ))
+                    conn.commit()
+                print(f"✓ '{col_name}' column added")
+                needs_migration = True
+            else:
+                print(f"✓ '{col_name}' column already exists")
+
+        with engine.connect() as conn:
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_computer_room_id ON computer (room_id)"
+            ))
+            conn.commit()
+
         # Check and migrate user table
         user_columns = [col['name'] for col in inspector.get_columns('user')]
         

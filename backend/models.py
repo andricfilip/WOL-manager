@@ -65,6 +65,27 @@ class User(UserMixin, db.Model):
     def __repr__(self):
         return f'<User {self.username}>'
 
+class Room(db.Model):
+    """Physical room containing computers (office, lab, cabinet)."""
+    __tablename__ = 'room'
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    building = db.Column(db.String(120))
+    floor = db.Column(db.String(50))
+    description = db.Column(db.String(500))
+    grid_cols = db.Column(db.Integer, default=5, nullable=False)
+    grid_rows = db.Column(db.Integer, default=5, nullable=False)
+    # all = every authenticated user, assigned = only users with a computer
+    # in the room, hidden = admins only.
+    visibility = db.Column(db.String(20), default='all', nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    computers = db.relationship('Computer', backref='room', lazy='dynamic')
+
+    def __repr__(self):
+        return f'<Room {self.name}>'
+
+
 class Computer(db.Model):
     """Computer model"""
     id = db.Column(db.Integer, primary_key=True)
@@ -93,6 +114,12 @@ class Computer(db.Model):
     # Creator/Owner of the computer (optional - needed for user settings)
     created_by_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
     created_by = db.relationship('User', backref=db.backref('created_computers', lazy='dynamic'))
+
+    # Physical placement (optional). room_x/room_y are grid coordinates in the
+    # room layout; NULL means the computer is not placed on the floor plan.
+    room_id = db.Column(db.Integer, db.ForeignKey('room.id'), nullable=True, index=True)
+    room_x = db.Column(db.Integer, nullable=True)
+    room_y = db.Column(db.Integer, nullable=True)
     
     # Remove owner_id - now using many-to-many relationship
     logs = db.relationship('WOLLog', backref='computer', lazy=True, cascade='all, delete-orphan')
