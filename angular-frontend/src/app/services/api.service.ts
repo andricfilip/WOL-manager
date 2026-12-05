@@ -166,6 +166,13 @@ export class ApiService {
     return this.http.get<ApiResponse<RoomsSettings>>('/api/angular/app-config');
   }
 
+  setDefaultRoom(roomId: number | null): Observable<ApiResponse<{ default_room_id: number | null }>> {
+    return this.http.post<ApiResponse<{ default_room_id: number | null }>>(
+      '/api/angular/user/default-room',
+      { room_id: roomId }
+    );
+  }
+
   getRooms(): Observable<ApiResponse<{ rooms: RoomSummary[] }> & { settings?: RoomsSettings }> {
     return this.http.get<ApiResponse<{ rooms: RoomSummary[] }> & { settings?: RoomsSettings }>('/api/angular/rooms');
   }

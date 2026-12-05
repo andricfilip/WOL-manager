@@ -31,13 +31,13 @@ type ViewMode = 'list' | 'plan';
       <div *ngIf="!loading && error" class="error-state">
         <h2>Prostorija nije dostupna</h2>
         <p>{{ error }}</p>
-        <a routerLink="/rooms" class="btn btn-primary">Nazad na prostorije</a>
+        <a routerLink="/rooms" [queryParams]="{ all: 1 }" class="btn btn-primary">Nazad na prostorije</a>
       </div>
 
       <ng-container *ngIf="!loading && !error && room">
         <div class="room-hero">
           <div class="room-heading">
-            <a routerLink="/rooms" class="back-link">← Prostorije</a>
+            <a routerLink="/rooms" [queryParams]="{ all: 1 }" class="back-link">← Prostorije</a>
             <div class="title-row">
               <span class="room-badge">
                 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-7h6v7"/></svg>
@@ -65,6 +65,13 @@ type ViewMode = 'list' | 'plan';
               </button>
             </div>
 
+            <button class="btn btn-default-room" [class.active]="isDefaultRoom"
+                    (click)="toggleDefaultRoom()" [disabled]="busyDefault"
+                    [title]="isDefaultRoom ? 'Ukloni podrazumevanu prostoriju' : 'Otvori ovu prostoriju odmah kada uđeš u Prostorije'">
+              <span *ngIf="busyDefault" class="spinner-sm"></span>
+              <svg *ngIf="!busyDefault" class="icon" viewBox="0 0 24 24" [attr.fill]="isDefaultRoom ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              {{ isDefaultRoom ? 'Moja prostorija' : 'Postavi kao moju' }}
+            </button>
             <button class="btn btn-wake" (click)="wakeRoom()" [disabled]="busy['wake'] || controllableCount === 0">
               <span *ngIf="busy['wake']" class="spinner-sm"></span>
               <svg *ngIf="!busy['wake']" class="icon" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4.09 12.97H11L9 22 19.91 10H13z"/></svg>
@@ -441,6 +448,8 @@ type ViewMode = 'list' | 'plan';
     .btn-secondary { background: var(--bg-badge); color: var(--text-secondary); }
     .btn-outline { background: var(--bg-card); border-color: var(--border); color: var(--text-secondary); }
     .btn-outline:hover { border-color: var(--accent); color: var(--accent); }
+    .btn-default-room { background: var(--bg-card); border-color: var(--border); color: var(--text-secondary); }
+    .btn-default-room:hover, .btn-default-room.active { border-color: rgba(245,158,11,0.45); color: #b45309; background: rgba(245,158,11,0.09); }
     .btn-wake { background: rgba(16,185,129,0.12); border-color: rgba(16,185,129,0.25); color: #059669; }
     .btn-off { background: rgba(239,68,68,0.1); border-color: rgba(239,68,68,0.22); color: #dc2626; }
     .btn-icon { padding: 9px; background: var(--bg-card); border-color: var(--border); color: var(--text-secondary); }
@@ -617,6 +626,7 @@ export class RoomDetailComponent implements OnInit, OnDestroy {
   selected: RoomComputer | null = null;
   terminalComputer: RoomComputer | null = null;
   busy: { [key: string]: boolean } = {};
+  busyDefault = false;
 
   editMode = false;
   savingLayout = false;
@@ -694,6 +704,10 @@ export class RoomDetailComponent implements OnInit, OnDestroy {
 
   get controllableOnlineCount(): number {
     return [...this.computers, ...this.unplaced].filter(c => c.can_control && c.has_ssh && c.status === 'online').length;
+  }
+
+  get isDefaultRoom(): boolean {
+    return !!this.room && this.auth.currentUser?.default_room_id === this.room.id;
   }
 
   get listComputers(): RoomComputer[] {
@@ -1079,6 +1093,27 @@ export class RoomDetailComponent implements OnInit, OnDestroy {
     });
   }
 
+  toggleDefaultRoom(): void {
+    if (!this.room || this.busyDefault) return;
+    const clear = this.isDefaultRoom;
+    this.busyDefault = true;
+    this.api.setDefaultRoom(clear ? null : this.room.id).subscribe({
+      next: res => {
+        this.busyDefault = false;
+        if (res.success) {
+          this.notify.success(clear ? 'Podrazumevana prostorija je uklonjena' : 'Ova prostorija će se otvarati prva');
+          this.auth.checkAuth().subscribe();
+        } else {
+          this.notify.error(res.message || 'Greška');
+        }
+      },
+      error: err => {
+        this.busyDefault = false;
+        this.notify.error(err.error?.message || 'Greška');
+      }
+    });
+  }
+
   // ---------- Room settings ----------
   openRoomSettings(): void {
     if (!this.room) return;
@@ -1126,7 +1161,7 @@ export class RoomDetailComponent implements OnInit, OnDestroy {
       next: res => {
         if (res.success) {
           this.notify.success('Prostorija je obrisana');
-          this.router.navigate(['/rooms']);
+          this.router.navigate(['/rooms'], { queryParams: { all: 1 } });
         } else {
           this.notify.error(res.message || 'Greška');
         }

@@ -4,6 +4,7 @@ export interface User {
   email: string;
   is_admin: boolean;
   can_view_groups: boolean;
+  default_room_id?: number | null;
   created_at: string;
 }
 

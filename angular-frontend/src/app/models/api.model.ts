@@ -85,10 +85,43 @@ export interface AuditLogEntry {
   ip_address: string;
 }
 
+export interface StatsSummary {
+  total: number;
+  online: number;
+  offline: number;
+  unknown: number;
+  avg_uptime: number;
+  online_hours: number;
+  wol_count: number;
+  shutdown_count: number;
+  shutdown_failed_count: number;
+  shutdown_success_rate: number;
+  previous?: Omit<StatsSummary, 'previous'>;
+}
+
+export interface RoomBreakdown {
+  room_id: number | null;
+  room_name: string;
+  total: number;
+  online: number;
+  avg_uptime: number;
+  wol: number;
+  shutdown: number;
+}
+
+export interface HourlyActivity {
+  wol: number[][];
+  shutdown: number[][];
+}
+
 export interface StatisticsResponse {
   success: boolean;
+  message?: string;
   stats: StatEntry[];
   activity: ActivityPoint[];
+  hourly?: HourlyActivity;
+  summary?: StatsSummary;
+  room_breakdown?: RoomBreakdown[];
   days: number;
   room_id?: number | null;
   rooms?: { id: number; name: string; building: string; floor: string }[];
@@ -113,5 +146,6 @@ export interface StatEntry {
   wol_count: number;
   shutdown_count: number;
   shutdown_failed_count?: number;
+  last_checked?: string | null;
   timeline: { time: string; status: string }[];
 }

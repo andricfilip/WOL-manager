@@ -1,7 +1,7 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { AppConfigService } from '../../services/app-config.service';
@@ -62,6 +62,7 @@ interface RoomCard extends RoomSummary {
               <div>
                 <h3>{{ room.name }}</h3>
                 <span class="room-meta">{{ room.building || 'Bez zgrade' }}<ng-container *ngIf="room.floor"> · {{ room.floor }}</ng-container></span>
+                <span class="default-room-badge" *ngIf="defaultRoomId === room.id">★ Moja prostorija</span>
               </div>
             </div>
             <span class="online-pill"
@@ -186,6 +187,7 @@ interface RoomCard extends RoomSummary {
     .room-icon .icon { width: 19px; height: 19px; }
     .room-title h3 { margin: 0 0 2px; font-size: 1rem; color: var(--text-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .room-meta { color: var(--text-muted); font-size: 0.72rem; }
+    .default-room-badge { display: inline-block; margin-top: 4px; padding: 2px 7px; border-radius: 99px; background: rgba(245,158,11,0.12); color: #b45309; font-size: 0.6rem; font-weight: 800; }
     .online-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 99px; background: var(--bg-badge); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
     .online-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,0.12); }
     .online-pill.all-online { background: rgba(16,185,129,0.11); color: #059669; }
@@ -237,18 +239,26 @@ export class RoomsComponent implements OnInit {
   showCreate = false;
   creating = false;
   form: RoomFormData = this.emptyForm();
+  private redirectToDefault = true;
 
   constructor(
     private api: ApiService,
     private auth: AuthService,
     private appConfig: AppConfigService,
-    private notify: NotificationService
+    private notify: NotificationService,
+    private route: ActivatedRoute,
+    private router: Router
   ) {}
 
   ngOnInit(): void {
     this.isAdmin = this.auth.isAdmin;
+    this.redirectToDefault = this.route.snapshot.queryParamMap.get('all') !== '1';
     this.appConfig.load().subscribe();
     this.loadRooms();
+  }
+
+  get defaultRoomId(): number | null {
+    return this.auth.currentUser?.default_room_id ?? null;
   }
 
   get filtered(): RoomCard[] {
@@ -268,6 +278,20 @@ export class RoomsComponent implements OnInit {
         this.rooms = (res.data?.rooms || []).map(room => this.withCells(room));
         this.loading = false;
         this.disabled = false;
+
+        if (this.redirectToDefault) {
+          const defaultId = this.auth.currentUser?.default_room_id;
+          if (defaultId && this.rooms.some(room => room.id === defaultId)) {
+            this.router.navigate(['/rooms', defaultId]);
+            return;
+          }
+          if (defaultId) {
+            // Stale preference (room deleted or no longer visible): clear it.
+            this.api.setDefaultRoom(null).subscribe({
+              next: () => this.auth.checkAuth().subscribe()
+            });
+          }
+        }
       },
       error: err => {
         this.loading = false;

@@ -286,6 +286,21 @@ def run_migrations(database_url):
             needs_migration = True
         else:
             print("✓ 'ssh_terminal_auto_login' column already exists")
+
+        if 'default_room_id' not in user_columns:
+            print("\n➜ Adding 'default_room_id' column to user...")
+            with engine.connect() as conn:
+                conn.execute(text(
+                    'ALTER TABLE "user" ADD COLUMN default_room_id INTEGER REFERENCES room(id)'
+                ))
+                conn.execute(text(
+                    'CREATE INDEX IF NOT EXISTS ix_user_default_room_id ON "user" (default_room_id)'
+                ))
+                conn.commit()
+            print("✓ 'default_room_id' column added")
+            needs_migration = True
+        else:
+            print("✓ 'default_room_id' column already exists")
         
         # Create computer_group table if missing
         if 'computer_group' not in inspector.get_table_names():

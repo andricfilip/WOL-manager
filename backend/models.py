@@ -47,6 +47,8 @@ class User(UserMixin, db.Model):
     is_admin = db.Column(db.Boolean, default=False)
     can_view_groups = db.Column(db.Boolean, default=True)  # NEW: korisnici mogu videti grupe
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    # Optional personal shortcut: open this room immediately from "Prostorije".
+    default_room_id = db.Column(db.Integer, db.ForeignKey('room.id'), nullable=True, index=True)
     
     # Many-to-many relationship with computers
     computers = db.relationship('Computer', secondary=user_computers, backref=db.backref('assigned_users', lazy='dynamic'))

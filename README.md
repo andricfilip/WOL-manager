@@ -10,6 +10,7 @@ Sistem za upravljanje računarima preko mreže sa **Wake-on-LAN**, **SSH Remote 
 - 🟢 **Real-Time Status** - Automatski monitoring (online/offline)
 - 👥 **Multi-User** - Admin/User uloge sa granularnim permisijama
 - 🏢 **Prostorije i tlocrt** - Opcioni prikaz kancelarija/laboratorija sa rasporedom računara (5×5 mreža) i live statusom
+- ⭐ **Moja prostorija** - Svaki korisnik može da postavi prostoriju koja se automatski otvara iz menija
 - 🔒 **Kontrola po dodeli** - Korisnici vide celu prostoriju, ali mogu da kontrolišu samo računare koji su im dodeljeni
 - 🔐 **Sigurnost** - AES-256 enkripcija SSH kredencijala, rate limiting, audit log
 

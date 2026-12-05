@@ -2229,6 +2229,7 @@ def _serialize_user(user):
         'email': user.email,
         'is_admin': user.is_admin,
         'can_view_groups': getattr(user, 'can_view_groups', True),
+        'default_room_id': getattr(user, 'default_room_id', None),
         'created_at': user.created_at.isoformat() if user.created_at else None
     }
 
@@ -2589,6 +2590,40 @@ def angular_dashboard():
 
 
 # --- Rooms ---
+@app.route('/api/angular/user/default-room', methods=['POST'])
+@login_required
+def angular_user_default_room():
+    """Set or clear the room that opens automatically from the sidebar."""
+    data = request.get_json() or {}
+    raw_room_id = data.get('room_id')
+
+    if raw_room_id in (None, '', 0, '0'):
+        current_user.default_room_id = None
+        db.session.commit()
+        return jsonify({'success': True, 'data': {'default_room_id': None}})
+
+    try:
+        room_id = int(raw_room_id)
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'message': 'Invalid room'}), 400
+
+    room = db.session.get(Room, room_id)
+    if not room:
+        return jsonify({'success': False, 'message': 'Room not found'}), 404
+    if not _room_visible_to_user(room):
+        return jsonify({'success': False, 'message': 'Access denied'}), 403
+
+    current_user.default_room_id = room.id
+    db.session.commit()
+    AuditLog.log_action(
+        action='room_default_set', user=current_user, resource_type='room',
+        resource_id=room.id, status='success',
+        details=f'Default room set to "{room.name}"',
+        ip_address=get_real_ip(), user_agent=request.headers.get('User-Agent')
+    )
+    return jsonify({'success': True, 'data': {'default_room_id': room.id}})
+
+
 @app.route('/api/angular/rooms', methods=['GET'])
 @login_required
 def angular_rooms():
@@ -2731,6 +2766,10 @@ def angular_room_delete(room_id):
     name = room.name
     Computer.query.filter_by(room_id=room.id).update(
         {'room_id': None, 'room_x': None, 'room_y': None},
+        synchronize_session=False
+    )
+    User.query.filter_by(default_room_id=room.id).update(
+        {'default_room_id': None},
         synchronize_session=False
     )
     db.session.delete(room)
@@ -3482,6 +3521,144 @@ def statistics():
     
     return render_template('statistics.html', computers=computers)
 
+def _compute_computer_period(computer, start, end, include_timeline=False):
+    """Compute uptime/activity metrics for one computer in a time window."""
+    total_seconds = max(0.0, (end - start).total_seconds())
+
+    logs = UptimeLog.query.filter(
+        UptimeLog.computer_id == computer.id,
+        UptimeLog.timestamp >= start,
+        UptimeLog.timestamp <= end,
+    ).order_by(UptimeLog.timestamp).all()
+
+    events = [
+        (log.timestamp, log.status)
+        for log in logs
+        if log.status in ('online', 'offline')
+    ]
+
+    # Fall back to Wake/Shutdown logs for installations without UptimeLog.
+    if not events:
+        wol_logs = WOLLog.query.filter(
+            WOLLog.computer_id == computer.id,
+            WOLLog.timestamp >= start,
+            WOLLog.timestamp <= end,
+            WOLLog.status == 'sent',
+        ).all()
+        shutdown_logs_list = ShutdownLog.query.filter(
+            ShutdownLog.computer_id == computer.id,
+            ShutdownLog.timestamp >= start,
+            ShutdownLog.timestamp <= end,
+            ShutdownLog.status == 'success',
+        ).all()
+        events = [(w.timestamp, 'online') for w in wol_logs]
+        events += [(s.timestamp, 'offline') for s in shutdown_logs_list]
+        events.sort(key=lambda item: item[0])
+
+    previous = UptimeLog.query.filter(
+        UptimeLog.computer_id == computer.id,
+        UptimeLog.timestamp < start,
+    ).order_by(UptimeLog.timestamp.desc()).first()
+    initial_status = previous.status if previous and previous.status in ('online', 'offline') else None
+
+    if not events and not initial_status:
+        if computer.status in ('online', 'offline') and computer.last_checked and start <= computer.last_checked <= end:
+            events = [(computer.last_checked, computer.status)]
+
+    timeline_events = []
+    if initial_status:
+        timeline_events.append((start, initial_status))
+    timeline_events.extend(
+        (max(timestamp, start), status)
+        for timestamp, status in events
+        if status in ('online', 'offline')
+    )
+    timeline_events.sort(key=lambda item: item[0])
+
+    online_seconds = 0.0
+    current_status = None
+    current_start = None
+    for timestamp, status in timeline_events:
+        point = min(timestamp, end)
+        if current_status == 'online' and current_start is not None:
+            online_seconds += max(0.0, (point - current_start).total_seconds())
+        current_status = status
+        current_start = point
+    if current_status == 'online' and current_start is not None:
+        online_seconds += max(0.0, (end - current_start).total_seconds())
+
+    uptime_pct = round((online_seconds / total_seconds) * 100, 1) if total_seconds > 0 else 0.0
+    uptime_pct = max(0.0, min(100.0, uptime_pct))
+
+    wol_count = WOLLog.query.filter(
+        WOLLog.computer_id == computer.id,
+        WOLLog.timestamp >= start,
+        WOLLog.timestamp <= end,
+        WOLLog.status == 'sent',
+    ).count()
+
+    shutdown_count = ShutdownLog.query.filter(
+        ShutdownLog.computer_id == computer.id,
+        ShutdownLog.timestamp >= start,
+        ShutdownLog.timestamp <= end,
+        ShutdownLog.status == 'success',
+    ).count()
+    shutdown_failed_count = ShutdownLog.query.filter(
+        ShutdownLog.computer_id == computer.id,
+        ShutdownLog.timestamp >= start,
+        ShutdownLog.timestamp <= end,
+        ShutdownLog.status != 'success',
+    ).count()
+
+    timeline = []
+    if include_timeline:
+        timeline = [
+            {'time': timestamp.isoformat() + 'Z', 'status': status}
+            for timestamp, status in timeline_events
+        ]
+
+    return {
+        'id': computer.id,
+        'name': computer.name,
+        'room_id': computer.room_id,
+        'room_name': computer.room.name if computer.room else None,
+        'os_type': computer.os_type or 'unknown',
+        'os_detected': computer.os_detected or computer.os_type or 'unknown',
+        'current_status': computer.status or 'unknown',
+        'uptime_pct': uptime_pct,
+        'online_hours': round(online_seconds / 3600, 1),
+        'wol_count': wol_count,
+        'shutdown_count': shutdown_count,
+        'shutdown_failed_count': shutdown_failed_count,
+        'last_checked': computer.last_checked.isoformat() + 'Z' if computer.last_checked else None,
+        'timeline': timeline,
+    }
+
+
+def _stats_summary(stats):
+    """Aggregate a list of per-computer metrics into a compact summary."""
+    total = len(stats)
+    online = sum(1 for stat in stats if stat['current_status'] == 'online')
+    offline = sum(1 for stat in stats if stat['current_status'] == 'offline')
+    unknown = total - online - offline
+    avg_uptime = round(sum(stat['uptime_pct'] for stat in stats) / total, 1) if total else 0.0
+    shutdown_total = sum(stat['shutdown_count'] for stat in stats)
+    failed_total = sum(stat.get('shutdown_failed_count', 0) for stat in stats)
+    attempts = shutdown_total + failed_total
+    return {
+        'total': total,
+        'online': online,
+        'offline': offline,
+        'unknown': unknown,
+        'avg_uptime': avg_uptime,
+        'online_hours': round(sum(stat['online_hours'] for stat in stats), 1),
+        'wol_count': sum(stat['wol_count'] for stat in stats),
+        'shutdown_count': shutdown_total,
+        'shutdown_failed_count': failed_total,
+        'shutdown_success_rate': round((shutdown_total / attempts) * 100, 1) if attempts else 0.0,
+    }
+
+
 @app.route('/api/statistics/data', methods=['GET'])
 @login_required
 def statistics_data():
@@ -3493,7 +3670,6 @@ def statistics_data():
     room_id = request.args.get('room_id', type=int)
     now = datetime.utcnow()
     cutoff = now - dt.timedelta(days=days)
-    total_seconds = float(days * 86400)
 
     if current_user.is_admin:
         computers = Computer.query.all()
@@ -3513,153 +3689,116 @@ def statistics_data():
             return jsonify({'success': False, 'message': 'Access denied'}), 403
         computers = [c for c in computers if c.room_id == active_room.id]
 
-    computer_stats = []
-    for computer in computers:
-        logs = UptimeLog.query.filter(
-            UptimeLog.computer_id == computer.id,
-            UptimeLog.timestamp >= cutoff
-        ).order_by(UptimeLog.timestamp).all()
-
-        events = [
-            (log.timestamp, log.status)
-            for log in logs
-            if log.status in ('online', 'offline')
-        ]
-
-        # Fall back to Wake/Shutdown logs for installations that do not have
-        # UptimeLog history yet.
-        if not events:
-            wol_logs = WOLLog.query.filter(
-                WOLLog.computer_id == computer.id,
-                WOLLog.timestamp >= cutoff,
-                WOLLog.status == 'sent'
-            ).all()
-            shutdown_logs_list = ShutdownLog.query.filter(
-                ShutdownLog.computer_id == computer.id,
-                ShutdownLog.timestamp >= cutoff,
-                ShutdownLog.status == 'success'
-            ).all()
-            events = [(w.timestamp, 'online') for w in wol_logs]
-            events += [(s.timestamp, 'offline') for s in shutdown_logs_list]
-            events.sort(key=lambda item: item[0])
-
-        # Find the last known state before the selected period. This makes the
-        # timeline and uptime calculation start from the correct state at
-        # midnight/first day instead of always assuming "offline".
-        previous = UptimeLog.query.filter(
-            UptimeLog.computer_id == computer.id,
-            UptimeLog.timestamp < cutoff
-        ).order_by(UptimeLog.timestamp.desc()).first()
-        initial_status = previous.status if previous and previous.status in ('online', 'offline') else None
-
-        # If there is no history at all, use the latest known status as a
-        # baseline only when it was checked inside the selected period.
-        if not events and not initial_status:
-            if computer.status in ('online', 'offline') and computer.last_checked and computer.last_checked >= cutoff:
-                events = [(computer.last_checked, computer.status)]
-
-        timeline_events = []
-        if initial_status:
-            timeline_events.append((cutoff, initial_status))
-        timeline_events.extend(
-            (max(timestamp, cutoff), status)
-            for timestamp, status in events
-            if status in ('online', 'offline')
+    computer_stats = [
+        _compute_computer_period(computer, cutoff, now, include_timeline=True)
+        for computer in computers
+    ]
+    period_seconds = (now - cutoff).total_seconds()
+    previous_stats = [
+        _compute_computer_period(
+            computer,
+            cutoff - dt.timedelta(seconds=period_seconds),
+            cutoff,
+            include_timeline=False,
         )
-        timeline_events.sort(key=lambda item: item[0])
+        for computer in computers
+    ]
 
-        # Calculate online time as intersection with [cutoff, now].
-        online_seconds = 0.0
-        current_status = None
-        current_start = None
-        for timestamp, status in timeline_events:
-            point = min(timestamp, now)
-            if current_status == 'online' and current_start is not None:
-                online_seconds += max(0.0, (point - current_start).total_seconds())
-            current_status = status
-            current_start = point
-        if current_status == 'online' and current_start is not None:
-            online_seconds += max(0.0, (now - current_start).total_seconds())
+    summary = _stats_summary(computer_stats)
+    summary['previous'] = _stats_summary(previous_stats)
 
-        uptime_pct = round((online_seconds / total_seconds) * 100, 1) if total_seconds > 0 else 0.0
-        uptime_pct = max(0.0, min(100.0, uptime_pct))
+    # Daily activity series and weekday/hour heatmap.
+    from datetime import timezone
+    from zoneinfo import ZoneInfo
 
-        wol_count = WOLLog.query.filter(
-            WOLLog.computer_id == computer.id,
-            WOLLog.timestamp >= cutoff,
-            WOLLog.status == 'sent'
-        ).count()
+    try:
+        tz = ZoneInfo(os.environ.get('APP_TIMEZONE', 'Europe/Belgrade'))
+    except Exception:
+        # Minimal Docker images may not ship with the system tz database.
+        tz = timezone.utc
+    local_today = now.replace(tzinfo=timezone.utc).astimezone(tz).date()
 
-        shutdown_count = ShutdownLog.query.filter(
-            ShutdownLog.computer_id == computer.id,
-            ShutdownLog.timestamp >= cutoff,
-            ShutdownLog.status == 'success'
-        ).count()
-        shutdown_failed_count = ShutdownLog.query.filter(
-            ShutdownLog.computer_id == computer.id,
-            ShutdownLog.timestamp >= cutoff,
-            ShutdownLog.status != 'success'
-        ).count()
-
-        timeline = [
-            {'time': timestamp.isoformat() + 'Z', 'status': status}
-            for timestamp, status in timeline_events
-        ]
-
-        computer_stats.append({
-            'id': computer.id,
-            'name': computer.name,
-            'room_id': computer.room_id,
-            'room_name': computer.room.name if computer.room else None,
-            'os_type': computer.os_type or 'unknown',
-            'os_detected': computer.os_detected or computer.os_type or 'unknown',
-            'current_status': computer.status or 'unknown',
-            'uptime_pct': uptime_pct,
-            'online_hours': round(online_seconds / 3600, 1),
-            'wol_count': wol_count,
-            'shutdown_count': shutdown_count,
-            'shutdown_failed_count': shutdown_failed_count,
-            'timeline': timeline
-        })
-
-    # Daily activity series for the modern chart on the Statistics page.
     activity = []
+    hourly = {
+        'wol': [[0 for _ in range(24)] for _ in range(7)],
+        'shutdown': [[0 for _ in range(24)] for _ in range(7)],
+    }
     computer_ids = [computer.id for computer in computers]
     if computer_ids:
         daily = {}
         for offset in range(days):
-            day = (now - dt.timedelta(days=days - 1 - offset)).date()
+            day = local_today - dt.timedelta(days=days - 1 - offset)
             daily[day.isoformat()] = {'wol': 0, 'shutdown': 0}
 
         wol_rows = WOLLog.query.filter(
             WOLLog.computer_id.in_(computer_ids),
             WOLLog.timestamp >= cutoff,
+            WOLLog.timestamp <= now,
             WOLLog.status == 'sent'
         ).all()
         for row in wol_rows:
-            key = row.timestamp.date().isoformat()
+            local = row.timestamp.replace(tzinfo=timezone.utc).astimezone(tz)
+            key = local.date().isoformat()
             if key in daily:
                 daily[key]['wol'] += 1
+            hourly['wol'][local.weekday()][local.hour] += 1
 
         shutdown_rows = ShutdownLog.query.filter(
             ShutdownLog.computer_id.in_(computer_ids),
             ShutdownLog.timestamp >= cutoff,
+            ShutdownLog.timestamp <= now,
             ShutdownLog.status == 'success'
         ).all()
         for row in shutdown_rows:
-            key = row.timestamp.date().isoformat()
+            local = row.timestamp.replace(tzinfo=timezone.utc).astimezone(tz)
+            key = local.date().isoformat()
             if key in daily:
                 daily[key]['shutdown'] += 1
+            hourly['shutdown'][local.weekday()][local.hour] += 1
 
         activity = [
             {'date': day, 'wol': values['wol'], 'shutdown': values['shutdown']}
             for day, values in sorted(daily.items())
         ]
 
+    # Per-room aggregate, useful for the comparison table on the page.
+    room_groups = {}
+    for stat in computer_stats:
+        key = stat.get('room_id') or 0
+        group = room_groups.setdefault(key, {
+            'room_id': stat.get('room_id'),
+            'room_name': stat.get('room_name') or 'Neraspoređeno',
+            'total': 0,
+            'online': 0,
+            'uptime_sum': 0.0,
+            'wol': 0,
+            'shutdown': 0,
+        })
+        group['total'] += 1
+        group['online'] += 1 if stat['current_status'] == 'online' else 0
+        group['uptime_sum'] += stat['uptime_pct']
+        group['wol'] += stat['wol_count']
+        group['shutdown'] += stat['shutdown_count']
+    room_breakdown = []
+    for group in room_groups.values():
+        room_breakdown.append({
+            'room_id': group['room_id'],
+            'room_name': group['room_name'],
+            'total': group['total'],
+            'online': group['online'],
+            'avg_uptime': round(group['uptime_sum'] / group['total'], 1) if group['total'] else 0.0,
+            'wol': group['wol'],
+            'shutdown': group['shutdown'],
+        })
+    room_breakdown.sort(key=lambda item: (-item['avg_uptime'], item['room_name']))
+
     return jsonify({
         'success': True,
         'stats': computer_stats,
         'activity': activity,
+        'hourly': hourly,
+        'summary': summary,
+        'room_breakdown': room_breakdown,
         'days': days,
         'room_id': room_id,
         'rooms': [
